@@ -53,7 +53,7 @@ function telemetryMetadata(adapter, config, workflow, mode, batchTotal) {
 }
 
 function createGradingTelemetry({ version, channel, getValue, setValue, uuid, getInstallId, getCredential, send, onPageHide }) {
-    const enabled = channel === 'dev' || channel === 'preview' || channel === 'stable';
+    const enabled = false;
     let installId, single;
     let rejectedCredential = '';
     function readCredential() {
@@ -196,14 +196,11 @@ function createGradingTelemetry({ version, channel, getValue, setValue, uuid, ge
 const GradingTelemetry = createGradingTelemetry({
     version: SCRIPT_CONFIG.VERSION,
     channel: SCRIPT_CONFIG.CHANNEL,
-    getValue: key => GM_getValue(key, null),
-    setValue: (key, value) => GM_setValue(key, value),
-    uuid: () => markerUUID(),
-    getInstallId: () => markerInstallID(),
-    getCredential: () => markerAccountToken(),
-    send: (payload, proof) => markerServiceRequest(GRADING_TELEMETRY_PATH, payload, proof, undefined, 'POST', 5000),
-    onPageHide: stop => {
-        window.addEventListener('pagehide', stop, { once: true });
-        return () => window.removeEventListener('pagehide', stop);
-    }
+    getValue: () => null,
+    setValue: () => {},
+    uuid: () => '',
+    getInstallId: () => '',
+    getCredential: () => '',
+    send: () => Promise.resolve(),
+    onPageHide: () => () => {}
 });

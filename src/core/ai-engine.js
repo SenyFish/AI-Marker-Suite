@@ -71,23 +71,7 @@ function applyOfficialApiRoutes(value, fromLegacyCache = false) {
 }
 
 function refreshOfficialApiRoutes() {
-    const url = SCRIPT_CONFIG.API_ROUTING_URL;
-    if (officialApiRoutingRequest) return officialApiRoutingRequest;
-    if (!url || (officialApiRoutingChecked && Date.now() - officialApiRoutingChecked < 300000)) return null;
-    officialApiRoutingChecked = Date.now();
-    try {
-        applyOfficialApiRoutes(GM_getValue(officialApiRoutesStorageKey));
-        if (!officialApiRoutes.revision) applyOfficialApiRoutes(GM_getValue('ai-marker-official-api-routes-v2'), true);
-        if (!officialApiRoutes.revision) applyOfficialApiRoutes(GM_getValue('ai-marker-official-api-routes'), true);
-    } catch (_) { /* 内置线路可用。 */ }
-    officialApiRoutingRequest = requestPublicConfiguration(url, 8192).then(value => {
-        if (applyOfficialApiRoutes(value)) {
-            const { revision, ...official } = officialApiRoutes;
-            try { GM_setValue(officialApiRoutesStorageKey, { revision, official }); }
-            catch (_) { /* 本页仍可使用当前线路。 */ }
-        }
-    }).finally(() => { officialApiRoutingRequest = null; });
-    return officialApiRoutingRequest;
+    return null;
 }
 
 async function retryConfiguration(read) {
@@ -98,33 +82,8 @@ async function retryConfiguration(read) {
     }
 }
 
-function requestPublicConfiguration(url, maxSize, timeout = 3000) {
-    return new Promise(resolve => {
-        let request, settled = false;
-        const finish = value => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            resolve(value);
-        };
-        const timer = setTimeout(() => { finish(); request?.abort?.(); }, timeout);
-        try {
-            request = GM_xmlhttpRequest({
-                method: 'GET', url, anonymous: true, redirect: 'error', nocache: true, timeout,
-                onload(response) {
-                    if (response.status !== 200 || (response.finalUrl && response.finalUrl !== url)
-                        || typeof response.responseText !== 'string' || response.responseText.length > maxSize) {
-                        finish();
-                        return;
-                    }
-                    let value;
-                    try { value = JSON.parse(response.responseText); } catch (_) { /* 保留本地配置。 */ }
-                    finish(value);
-                },
-                onerror: () => finish(), ontimeout: () => finish(), onabort: () => finish(),
-            });
-        } catch (_) { finish(); }
-    });
+function requestPublicConfiguration() {
+    return Promise.resolve(undefined);
 }
 
 const MODEL_RECOMMENDATION_KEYS = ['normal', 'trial', 'unattended', 'dualPrimary', 'dualSecondary', 'dualArbitration'];
@@ -187,92 +146,17 @@ function readOfficialModelCache() {
 }
 
 function refreshOfficialModelCatalog() {
-    const url = SCRIPT_CONFIG.API_MODELS_URL;
-    if (officialModelRequest) return officialModelRequest;
-    if (!url || (officialModelCheckedAt !== null && Date.now() - officialModelCheckedAt < 300000)) return null;
-    officialModelCheckedAt = Date.now();
-    readOfficialModelCache();
-    officialModelRequest = retryConfiguration(async () => {
-        const value = await requestPublicConfiguration(url, 16384, 15000);
-        readOfficialModelCache();
-        if (applyOfficialModelCatalog(value)) {
-            try { GM_setValue(OFFICIAL_MODEL_CACHE, officialModelCatalog); }
-            catch (_) { /* 本页仍可使用当前目录。 */ }
-            return true;
-        }
-        if (officialModelCatalog.revision > 0 && value?.revision === officialModelCatalog.revision) return true;
-    }).finally(() => { officialModelRequest = null; });
-    return officialModelRequest;
+    return null;
 }
 
 let configurationRefreshStarted = false;
 function startConfigurationRefresh() {
-    if (configurationRefreshStarted) return;
     configurationRefreshStarted = true;
-    const refresh = () => {
-        document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-quick-model-refresh'));
-        void refreshOfficialModelCatalog();
-        if (officialModelAccess) void refreshOfficialModelAccess();
-        void renderChangelog();
-    };
-    setInterval(refresh, 30 * 60 * 1000);
-    window.addEventListener('online', refresh);
-    window.addEventListener('pageshow', refresh);
-    document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) refresh();
-    });
-    void refreshOfficialModelCatalog();
 }
 
 function refreshOfficialModelAccess() {
-    const providerName = '5plus1官方';
-    const provider = ProviderManager.getProvider(providerName);
-    const line = getOfficialApiLine(provider);
-    const endpoint = line && getOfficialApiEndpoint(line);
-    if (!endpoint || !isTrustedOfficialEndpoint(endpoint)) {
-        officialModelAccess = undefined;
-        return null;
-    }
-    const credentials = ProviderManager.getCredentialConfig(providerName);
-    const apiKey = credentials.officialAccountId ? markerManagedAccount()?.apiKey : credentials.apiKey;
-    if (!apiKey) {
-        officialModelAccess = undefined;
-        return null;
-    }
-    const url = new URL('/v1/models', endpoint).href;
-    const previous = officialModelAccess;
-    const sameCredential = previous?.url === url && previous.apiKey === apiKey;
-    if (sameCredential && (previous.request || Date.now() - previous.checkedAt < 300000)) return previous.request;
-    const access = { url, apiKey, checkedAt: Date.now(), ids: sameCredential ? previous.ids : undefined };
-    officialModelAccess = access;
-    access.request = retryConfiguration(() => new Promise(resolve => {
-        if (officialModelAccess !== access) return resolve(null);
-        let timer, request;
-        const finish = ids => { clearTimeout(timer); resolve(ids); };
-        timer = setTimeout(() => { finish(); request?.abort?.(); }, 15000);
-        try {
-            request = GM_xmlhttpRequest({
-                method: 'GET', url, anonymous: true, redirect: 'error', timeout: 15000,
-                headers: { Authorization: `Bearer ${apiKey}` },
-                onload(response) {
-                    if (response.status >= 400 && response.status < 500 && response.status !== 408) return finish(null);
-                    if (response.status !== 200 || (response.finalUrl && response.finalUrl !== url) ||
-                        typeof response.responseText !== 'string' || response.responseText.length > 1048576) return finish();
-                    try {
-                        const { data } = JSON.parse(response.responseText);
-                        if (Array.isArray(data) && data.every(model => typeof model?.id === 'string')) {
-                            return finish(new Set(data.map(model => model.id)));
-                        }
-                    } catch (_) { /* 维持本次连接已确认的可用模型。 */ }
-                    finish();
-                },
-                onerror: () => finish(), ontimeout: () => finish(), onabort: () => finish()
-            });
-        } catch (_) { finish(); }
-    })).then(ids => {
-        if (ids) access.ids = ids;
-    }).finally(() => { access.request = null; });
-    return access.request;
+    officialModelAccess = undefined;
+    return null;
 }
 
 function quickModelChoices(providerName) {
@@ -364,50 +248,8 @@ function getOfficialApiFallback(line, routes) {
 const OFFICIAL_ROUTE_TEST_TIMEOUTS_MS = [15_000, 30_000, 60_000, 120_000, 240_000];
 const OFFICIAL_ROUTE_TEST_RETRY_DELAY_MS = 1_000;
 
-function checkOfficialApiConnection(endpoint, apiKey, signal, timeoutMs) {
-    return new Promise(resolve => {
-        if (signal?.aborted) { resolve('cancelled'); return; }
-        let request, settled = false;
-        const finish = reason => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            signal?.removeEventListener('abort', cancel);
-            resolve(reason);
-        };
-        const stop = reason => {
-            finish(reason);
-            request?.abort();
-        };
-        const cancel = () => stop('cancelled');
-        const timer = setTimeout(() => stop('timeout'), timeoutMs);
-        signal?.addEventListener('abort', cancel, { once: true });
-        try {
-            request = GM_xmlhttpRequest({
-                method: 'POST', url: endpoint, anonymous: true, redirect: 'error', timeout: timeoutMs,
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-                data: JSON.stringify({ model: SCRIPT_CONFIG.DEFAULT_MODEL, messages: [{ role: 'user', content: '回复：收到' }], max_tokens: 5 }),
-                onload(response) {
-                    if (response.finalUrl && response.finalUrl !== endpoint) { finish('network'); return; }
-                    const status = Number(response.status);
-                    let data;
-                    try { data = JSON.parse(response.responseText); } catch (_) { /* 上游可能返回网页。 */ }
-                    const errorCode = String(data?.error?.code || data?.error?.type || '');
-                    if (status >= 200 && status < 300) finish(data?.choices?.[0]?.message && !data.error ? 'connected' : 'network');
-                    else if (isBillingLimitError(status, errorCode)) finish('balance');
-                    else if (status === 401 || (status === 403 && data?.error)) finish('invalid');
-                    else if (status === 408 || status === 504) finish('timeout');
-                    else if (isTrustedOfficialEndpoint(endpoint) && isOfficialAuthOutage(response, data)) finish('route-unavailable');
-                    else if (status === 429 || (status >= 500 && status < 600)) finish('busy');
-                    else if (!status || status === 403) finish('network');
-                    else finish('service');
-                },
-                onerror: () => finish('network'),
-                ontimeout: () => finish('timeout'),
-                onabort: () => finish(signal?.aborted ? 'cancelled' : 'network'),
-            });
-        } catch (_) { finish('network'); }
-    });
+function checkOfficialApiConnection(endpoint, apiKey, signal) {
+    return Promise.resolve(signal?.aborted ? 'cancelled' : 'network');
 }
 
 async function verifyOfficialApiKey(apiKey, { endpoint, line, signal, onRetry, onFallback } = {}) {
@@ -535,48 +377,20 @@ const ProviderManager = {
         let changed = false;
         const defaults = this._getDefault();
 
-        // 确保内置供应商存在且模型正确
-        for (const [name, defaultProvider] of Object.entries(defaults.providers)) {
-            if (!defaultProvider.isBuiltin) continue;
-
-            let provider = this.data.providers[name];
-            if (!provider) {
-                // 内置供应商不存在，添加它
-                this.data.providers[name] = { ...defaultProvider };
-                changed = true;
-                console.log(`[ProviderManager] 添加内置供应商 "${name}"`);
-                continue;
-            }
-
-            if (!provider.models || typeof provider.models !== 'object' || Array.isArray(provider.models)) {
-                provider.models = {};
-                changed = true;
-            }
-            if (name === '5plus1官方' && isOfficialModelProvider(provider) && provider.models['deepseek-fast']) {
-                delete provider.models['deepseek-fast'];
-                if (this.data.activeProvider === name && this.data.activeModel === 'deepseek-fast') this.data.activeModel = 'deepseek-flash';
-                changed = true;
-            }
-            // 确保内置模型存在
-            for (const [modelId, modelInfo] of Object.entries(defaultProvider.models)) {
-                if (!provider.models[modelId]) {
-                    provider.models[modelId] = { ...modelInfo };
-                    changed = true;
-                    console.log(`[ProviderManager] 添加内置模型 "${modelId}" 到供应商 "${name}"`);
-                } else {
-                    // 确保内置模型的 isBuiltin 标记正确
-                    if (modelInfo.isBuiltin && !provider.models[modelId].isBuiltin) {
-                        provider.models[modelId].isBuiltin = true;
-                        changed = true;
-                    }
-                }
-            }
-
-            // 确保供应商的 isBuiltin 标记正确
-            if (defaultProvider.isBuiltin && !provider.isBuiltin) {
-                provider.isBuiltin = true;
-                changed = true;
-            }
+        // 自动移除旧版残留的「5plus1官方」内置供应商
+        if (Object.prototype.hasOwnProperty.call(this.data.providers, '5plus1官方')) {
+            delete this.data.providers['5plus1官方'];
+            changed = true;
+        }
+        if (Object.keys(this.data.providers).length === 0) {
+            this.data.providers = JSON.parse(JSON.stringify(defaults.providers));
+            changed = true;
+        }
+        if (!this.data.providers[this.data.activeProvider]) {
+            this.data.activeProvider = Object.keys(this.data.providers)[0];
+            const firstModels = Object.keys(this.data.providers[this.data.activeProvider]?.models || {});
+            this.data.activeModel = firstModels[0] || '';
+            changed = true;
         }
 
         if (changed) {
@@ -586,27 +400,17 @@ const ProviderManager = {
     _getDefault() {
         return {
             providers: {
-                "5plus1官方": {
-                    endpoint: SCRIPT_CONFIG.DEFAULT_ENDPOINT,
-                    apiKey: "",
-                    models: {
-                        "aimarker-fast": { label: "快速批改", tags: ["轻量", "推荐"], isBuiltin: true },
-                        "deepseek-flash": { label: "DeepSeek Flash", tags: ["快速", "内置"], isBuiltin: true },
-                        "aimarker-pro": { label: "高精度批改", tags: ["专业", "推荐"], isBuiltin: true }
-                    },
-                    isBuiltin: true
-                },
                 "OpenAI兼容": {
                     endpoint: "https://api.openai.com/v1/chat/completions",
                     apiKey: "",
                     models: {
-                        "gpt-4o": { label: "GPT-4o", tags: ["专业"] },
-                        "gpt-4o-mini": { label: "GPT-4o Mini", tags: ["轻量"] }
+                        "gpt-4o-mini": { label: "GPT-4o Mini", tags: ["轻量"] },
+                        "gpt-4o": { label: "GPT-4o", tags: ["专业"] }
                     }
                 }
             },
-            activeProvider: "5plus1官方",
-            activeModel: "aimarker-fast"
+            activeProvider: "OpenAI兼容",
+            activeModel: "gpt-4o-mini"
         };
     },
     _migrateFromV1(oldData) {
@@ -717,7 +521,10 @@ const ProviderManager = {
     },
     hasApiKey(providerName) {
         const credentials = this.getCredentialConfig(providerName);
-        return Boolean(credentials.apiKey || credentials.officialAccountId);
+        return Boolean(credentials.apiKey);
+    },
+    hasAnyConfiguredProvider() {
+        return Object.values(this.data?.providers || {}).some(p => Boolean(p?.apiKey?.trim() && p?.endpoint?.trim()));
     },
     getCurrentModelId() {
         return this.data.activeModel || '';
@@ -854,11 +661,17 @@ const WorkflowManager = {
         for (const [name, wf] of Object.entries(defaults.workflows)) {
             if (!this.data.workflows[name]) { this.data.workflows[name] = wf; changed = true; }
         }
+        const fallbackProvider = providerMap['OpenAI兼容'] ? 'OpenAI兼容' : (Object.keys(providerMap)[0] || 'OpenAI兼容');
+        const fallbackModels = Object.keys(providerMap[fallbackProvider]?.models || {});
+        const fallbackFastModel = fallbackModels[0] || 'gpt-4o-mini';
+        const fallbackProModel = fallbackModels[1] || fallbackFastModel;
         for (const [name, wf] of Object.entries(this.data.workflows)) {
-            for (const model of [wf.model, wf.dualEval?.secondary, wf.dualEval?.arbitration]) {
-                if (model?.provider === '5plus1官方' && model.model === 'deepseek-fast' &&
-                    isOfficialModelProvider(providerMap[model.provider])) {
-                    model.model = 'deepseek-flash';
+            for (const [idx, model] of [wf.model, wf.dualEval?.secondary, wf.dualEval?.arbitration].entries()) {
+                if (model && (model.provider === '5plus1官方' || !providerMap[model.provider])) {
+                    model.provider = fallbackProvider;
+                    if (!providerMap[fallbackProvider]?.models?.[model.model]) {
+                        model.model = idx === 2 ? fallbackProModel : fallbackFastModel;
+                    }
                     changed = true;
                 }
             }
@@ -920,26 +733,26 @@ const WorkflowManager = {
             workflows: {
                 "快速批改(推荐)": {
                     id: "fast",
-                    description: "快速低价，适合大多数题型",
-                    model: { provider: "5plus1官方", model: "aimarker-fast", reasoningEffort: "minimal" },
+                    description: "单个模型快速评分，适合大多数日常题型",
+                    model: { provider: "OpenAI兼容", model: "gpt-4o-mini", reasoningEffort: "" },
                     dualEval: null,
                     isBuiltin: true
                 },
                 "普通批改": {
                     id: "normal",
-                    description: "响应速度较慢，消耗额度相对较高，准确度较高",
-                    model: { provider: "5plus1官方", model: "aimarker-pro", reasoningEffort: "" },
+                    description: "使用高精度单模型评分",
+                    model: { provider: "OpenAI兼容", model: "gpt-4o", reasoningEffort: "" },
                     dualEval: null,
                     isBuiltin: true
                 },
                 "双评模式(高精度)": {
                     id: "dual",
-                    description: "兼顾准确度、速度与价格",
-                    model: { provider: "5plus1官方", model: "aimarker-fast", reasoningEffort: "minimal" },
+                    description: "双模型独立评分，分差超阈值自动仲裁",
+                    model: { provider: "OpenAI兼容", model: "gpt-4o-mini", reasoningEffort: "" },
                     dualEval: {
                         enabled: true,
-                        secondary: { provider: "5plus1官方", model: "aimarker-fast", reasoningEffort: "minimal" },
-                        arbitration: { provider: "5plus1官方", model: "aimarker-pro", reasoningEffort: "" },
+                        secondary: { provider: "OpenAI兼容", model: "gpt-4o-mini", reasoningEffort: "" },
+                        arbitration: { provider: "OpenAI兼容", model: "gpt-4o", reasoningEffort: "" },
                         threshold: 2,
                         mergeMode: "round"
                     },
@@ -1372,6 +1185,9 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 });
             } catch (_) { /* 诊断信息与模型请求结果独立。 */ }
         };
+        if (config.officialApiLine || config.officialAccountId || isTrustedOfficialEndpoint(config.endpoint)) {
+            return reject(new Error('当前离线纯净版已禁用五加一官方接口，请在 AI 设置中选择自定义第三方服务商'));
+        }
         const request = GM_xmlhttpRequest({
             method: 'POST',
             url: config.endpoint,

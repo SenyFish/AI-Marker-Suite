@@ -958,40 +958,6 @@ function createSettingsPanel(options) {
 
 
                 <div class="form-section">
-                    <div class="section-header"><h4>云端方案</h4></div>
-                    <div class="section-body">
-                        <div class="mode-desc" id="cloud-status" role="status">首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。</div>
-                        <div class="fp-embedded-action-choices">
-                            <button type="button" class="preset-btn" id="cloud-share">分享当前方案</button>
-                            <button type="button" class="preset-btn" id="cloud-list">拉取云端方案</button>
-                            <button type="button" class="preset-btn" id="cloud-sync">从云端同步更新</button>
-                            <button type="button" class="preset-btn" id="cloud-push">保存到云端</button>
-                        </div>
-                        <div class="form-group" id="cloud-library" hidden>
-                            <label for="cloud-files">我的云端方案</label>
-                            <select id="cloud-files"></select>
-                            <button type="button" class="preset-btn" id="cloud-pull">导入并切换</button>
-                        </div>
-                        <div class="form-group">
-                            <label for="cloud-key">分享码或分享链接</label>
-                            <input type="text" id="cloud-key" placeholder="输入分享码或粘贴链接" autocomplete="off" maxlength="256">
-                            <button type="button" class="preset-btn" id="cloud-import">导入并切换到分享方案</button>
-                        </div>
-                        <div id="cloud-result" hidden>
-                            <div class="mode-desc">持有链接或分享码的人可以查看最新内容。在工具站取消分享后，两者同时失效。</div>
-                            <div class="form-group"><label for="cloud-code">分享码</label><input id="cloud-code" readonly>
-                            <button type="button" class="preset-btn" id="cloud-copy-code">复制分享码</button></div>
-                            <div class="form-group"><label for="cloud-url">分享链接</label><input id="cloud-url" readonly>
-                            <button type="button" class="preset-btn" id="cloud-copy-url">复制链接</button></div>
-                        </div>
-                        <div class="fp-embedded-action-choices">
-                            <button type="button" class="preset-btn" id="cloud-preset-send">在工具站核对后上传</button>
-                            <button type="button" class="preset-btn" id="cloud-preset-open">管理云端方案</button>
-                            <button type="button" class="preset-btn" id="cloud-preset-receive">接收云端方案</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="form-section">
                     <div class="section-header"><h4>配置引导</h4></div>
                     <div class="section-body">
                         <div class="checkbox-group">
@@ -1249,36 +1215,18 @@ function createSettingsPanel(options) {
                                 <button class="preset-btn danger" id="btn-del-provider">删除供应商</button>
                             </div>
                         </div>
-                        <div class="form-group" id="custom-endpoint-field"><label for="api-endpoint">服务网关 URL</label><input type="text" id="api-endpoint"></div>
-                        <div class="marker-service-setting" id="official-account-field" hidden>${markerAccountControls()}</div>
-                        <details id="manual-api-field" class="form-group" open>
-                            <summary style="line-height:44px;cursor:pointer;">手动配置 API 密钥</summary>
+                        <div class="form-group" id="custom-endpoint-field"><label for="api-endpoint">服务网关 URL</label><input type="text" id="api-endpoint" placeholder="如 https://api.openai.com/v1/chat/completions"></div>
+                        <div class="form-group" id="manual-api-field">
                             <label for="api-key">API 密钥</label>
                             <input type="password" id="api-key" autocomplete="off" placeholder="输入 API 密钥">
-                            <div id="api-key-link-container" hidden><a href="${markerAccountPortalUrl('/keys')}" target="_blank" rel="noopener noreferrer" class="api-key-link">获取 API 密钥</a></div>
-                        </details>
-                        <div class="form-group marker-service-setting" id="official-endpoint-field" hidden>
-                            <div class="fp-embedded-setting-row">
-                                <strong>批改线路</strong>
-                                <button type="button" class="preset-btn marker-acct-action" id="official-route-test">测试线路</button>
-                            </div>
-                            <div class="fp-embedded-action-choices">
-                                <p class="marker-setting-note" id="official-route-test-status" role="status"></p>
-                                <button type="button" class="fp-embedded-text-link" id="official-route-use-tested" hidden></button>
-                            </div>
-                            <details class="marker-route-setting">
-                                <summary>线路设置 · <span id="official-route-selection">自动选择</span></summary>
-                                <select id="official-endpoint" aria-label="批改线路"></select>
-                            </details>
                         </div>
-                        ${markerWalletMarkup('ai')}
                         <section class="quick-model-panel" id="quick-model-for-ai" aria-label="工作流与模型"></section>
                         <div class="settings-subsection collapsed">
                             <div class="section-header"><h4>维护模型列表</h4></div>
                             <div class="section-body">
                             <div id="model-list" style="margin-bottom:8px;"></div>
                             <div style="display:flex;gap:8px;">
-                                <input type="text" id="new-model-id" placeholder="模型ID (如 doubao-seed-2-0-mini)" style="flex:1 1 auto;min-width:0;">
+                                <input type="text" id="new-model-id" placeholder="模型ID (如 gpt-4o-mini、qwen-vl-max)" style="flex:1 1 auto;min-width:0;">
                                 <button class="preset-btn" id="btn-add-model">添加</button>
                             </div>
                             </div>
@@ -1287,7 +1235,7 @@ function createSettingsPanel(options) {
                 </div>
                 <div class="api-key-warning hidden" id="api-key-warning">
                     <span class="warn-icon">!</span>
-                    <span>请连接五加一账号或填写所选供应商的 API 密钥。</span>
+                    <span>请填写所选供应商的服务网关 URL 和 API 密钥。</span>
                 </div>
 
                 <!-- 勤勉加分 -->
@@ -1385,7 +1333,7 @@ function createSettingsPanel(options) {
                         <div style="margin-top:10px;">
                             <button class="footer-btn danger" id="btn-reset-config" style="width:100%;">恢复默认设置</button>
                         </div>
-                        <div style="font-size:11px;color:#86868b;margin-top:4px;">重置方案、供应商和工作流，并解除此浏览器的五加一账号连接。</div>
+                        <div style="font-size:11px;color:#86868b;margin-top:4px;">重置所有配置方案、供应商与模型及工作流设置。</div>
                     </div>
                 </div>
             </div>
@@ -1396,117 +1344,25 @@ function createSettingsPanel(options) {
                     <div class="about-header">
                         <div class="about-logo">AI</div>
                         <h2 class="about-title">AI 批改助手</h2>
-                        <p class="about-version">版本 ${SCRIPT_CONFIG.VERSION} <span class="channel-badge channel-badge-${getBuildChannel()}">${getBuildChannelLabel()}</span></p>
-                        <div class="about-channel-select">
-                            <label for="settings-channel-select">更新渠道</label>
-                            <select id="settings-channel-select">
-                                <option value="stable">稳定版</option>
-                                <option value="preview">预览版</option>
-                                <option value="dev">开发版</option>
-                            </select>
-                            <div class="about-channel-hint">切换渠道将从对应渠道获取更新</div>
-                        </div>
+                        <p class="about-version">版本 ${SCRIPT_CONFIG.VERSION} <span class="channel-badge channel-badge-stable">本地自用版</span></p>
                     </div>
 
                     <div class="about-section">
-                        <div class="about-section-title">帮助与支持</div>
+                        <div class="about-section-title">本地诊断</div>
                         <div class="about-links">
                             <button type="button" id="btn-export-diagnostics" class="about-link" style="text-align:left;">
                                 <span class="about-link-icon about-link-icon-svg">${FivePlusOneEmbeddedUI.renderDecorativeIcon('download')}</span>
                                 <span class="about-link-text">
                                     <span>导出诊断包</span>
-                                    <span class="about-link-desc" style="display:block;">汇集运行日志、阅卷记录和配置摘要</span>
+                                    <span class="about-link-desc" style="display:block;">导出本地运行日志、阅卷记录和配置摘要 ZIP</span>
                                 </span>
                             </button>
-                            <button type="button" id="btn-upload-diagnostics" class="about-link" style="text-align:left;">
-                                <span class="about-link-icon about-link-icon-svg">${FivePlusOneEmbeddedUI.renderDecorativeIcon('upload')}</span>
-                                <span class="about-link-text">
-                                    <span>上传诊断包</span>
-                                    <span class="about-link-desc" style="display:block;">登录五加一账号后提交给支持人员</span>
-                                </span>
-                            </button>
-                            <a href="https://aimarking.five-plus-one.com/" target="_blank" class="about-link">
-                                <span class="about-link-icon about-link-icon-svg">${FivePlusOneEmbeddedUI.renderDecorativeIcon('book-open')}</span>
-                                <div class="about-link-text">
-                                    <div>帮助文档</div>
-                                    <div class="about-link-desc">查看使用教程和常见问题</div>
-                                </div>
-                            </a>
-                            <a href="https://github.com/five-plus-one/AI-Marker-Suite" target="_blank" class="about-link">
-                                <span class="about-link-icon about-link-icon-svg">${FivePlusOneEmbeddedUI.renderDecorativeIcon('git-branch')}</span>
-                                <div class="about-link-text">
-                                    <div>GitHub 仓库</div>
-                                    <div class="about-link-desc">查看源代码、提交反馈</div>
-                                </div>
-                            </a>
-                            <a href="https://r-l.ink/contact" target="_blank" class="about-link">
-                                <span class="about-link-icon about-link-icon-svg">${FivePlusOneEmbeddedUI.renderDecorativeIcon('mail')}</span>
-                                <div class="about-link-text">
-                                    <div>联系作者</div>
-                                    <div class="about-link-desc">反馈问题、请求适配更多平台</div>
-                                </div>
-                            </a>
-                        </div>
-                    </div>
-
-                    <div class="about-support">
-                        <div class="about-support-title">☕ 支持作者</div>
-                        <div class="about-support-desc">如果这个工具对您有帮助，欢迎请作者喝杯咖啡！您的支持是持续更新的动力。</div>
-                        <div class="about-qrcodes">
-                            <div class="about-qrcode">
-                                <img src="https://r-l.ink/paywx1" alt="微信赞赏" onerror="this.style.display='none'">
-                                <div class="about-qrcode-label">微信赞赏</div>
-                            </div>
-                            <div class="about-qrcode">
-                                <img src="https://r-l.ink/payzfb1" alt="支付宝赞赏" onerror="this.style.display='none'">
-                                <div class="about-qrcode-label">支付宝赞赏</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div style="margin-top:16px;">
-                        <div class="about-section-title">关注公众号</div>
-                        <div style="text-align:center;">
-                            <img src="https://r-l.ink/wxmp1" alt="微信公众号" style="width:120px;height:120px;border-radius:8px;border:1px solid rgba(0,0,0,0.1);" onerror="this.style.display='none'">
-                            <div style="font-size:11px;color:#86868b;margin-top:4px;">扫码关注公众号获取最新动态</div>
-                        </div>
-                    </div>
-
-                    <div class="about-section" style="margin-top:20px;">
-                        <div class="about-section-title">社区与交流</div>
-                        <div class="about-links">
-                            <a href="https://five-plus-one.com" target="_blank" class="about-link">
-                                <span class="about-link-icon">🌐</span>
-                                <div class="about-link-text">
-                                    <div>作者主页</div>
-                                    <div class="about-link-desc">五加一的星空</div>
-                                </div>
-                            </a>
-                            <a href="https://r-l.ink/s/L9Akf" target="_blank" class="about-link">
-                                <span class="about-link-icon">💬</span>
-                                <div class="about-link-text">
-                                    <div>微信交流群</div>
-                                    <div class="about-link-desc">加入微信群交流讨论</div>
-                                </div>
-                            </a>
-                            <a href="https://r-l.ink/s/WbMrR" target="_blank" class="about-link">
-                                <span class="about-link-icon">👥</span>
-                                <div class="about-link-text">
-                                    <div>QQ 交流群</div>
-                                    <div class="about-link-desc">加入QQ群交流讨论</div>
-                                </div>
-                            </a>
                         </div>
                     </div>
 
                     <div class="about-section changelog-section">
                         <div class="about-section-title">更新日志</div>
                         <div class="changelog-list" id="changelog-list"></div>
-                    </div>
-
-                    <div class="about-copyright">
-                        <div>AI 批改助手 © ${new Date().getFullYear()} Five Plus One</div>
-                        <div style="margin-top:4px;">Made with ❤️ for teachers</div>
                     </div>
                 </div>
             </div>
@@ -1516,14 +1372,12 @@ function createSettingsPanel(options) {
             <button class="save-btn" id="save-config-btn" type="button" data-fp-tooltip="保存方案">保存并启用</button>
             <div class="settings-secondary-actions" role="group" aria-label="设置操作">
                 <button class="footer-btn" id="btn-history" type="button" data-fp-tooltip="评阅历史">评阅历史</button>
-                <button class="footer-btn" id="btn-check-update" type="button" data-fp-tooltip="检查更新">检查更新</button>
             </div>
         </div>
     `;
     getUIRoot().appendChild(panel);
     setupSettingsMenuLayout(panel);
     bindQuickModelSettings(panel);
-    bindMarkerWalletSettings(panel);
 
     // 遮罩层点击关闭
     overlay.onclick = () => closeSettingsPanel();
@@ -1593,40 +1447,10 @@ function createSettingsPanel(options) {
     panel.querySelector('#btn-history').onclick = () => showHistoryPanel();
     const pageHistoryBtn = panel.querySelector('#btn-history-page');
     if (pageHistoryBtn) pageHistoryBtn.onclick = () => showHistoryPanel();
-    panel.querySelector('#btn-check-update').onclick = function() { checkForUpdate(true, this); };
-
-    // 渠道选择器
-    const channelSelect = panel.querySelector('#settings-channel-select');
-    if (channelSelect) {
-        channelSelect.value = getChannelName();
-        channelSelect.onchange = async () => {
-            const newChannel = channelSelect.value;
-            const channelInfo = SCRIPT_CONFIG.CHANNELS[newChannel] || {};
-            const label = channelInfo.label || newChannel;
-            if (await showConfirmModal(`确定要切换到${label}吗？\n\n切换后将从${label}渠道获取更新，可能安装不同稳定性的版本。`)) {
-                GM_setValue('ai-grading-channel', newChannel);
-                clearUnsavedChanges();
-                showToast(`已切换到${label}，自动保存成功`);
-                // 立即检查更新
-                setTimeout(() => checkForUpdate(true), 500);
-            } else {
-                // 用户取消，恢复下拉框值
-                channelSelect.value = getChannelName();
-            }
-        };
-    }
 
     panel.querySelector('#btn-new-provider').onclick = handleNewProvider;
     panel.querySelector('#btn-del-provider').onclick = handleDeleteProvider;
     panel.querySelector('#ai-provider').onchange = handleProviderChange;
-    const refreshAccount = bindMarkerAccountControls(panel, () => {
-        if (panel.isConnected) updateUIVisibility();
-    });
-    panel.addEventListener('marker-account-refresh', () => refreshAccount());
-    panel.querySelector('#official-endpoint').onchange = handleOfficialEndpointChange;
-    const tokenLink = panel.querySelector('#api-key-link-container a');
-    tokenLink.onclick = () => { tokenLink.href = markerAccountPortalUrl('/keys'); };
-    bindOfficialRouteTest(panel);
     panel.querySelector('#btn-add-model').onclick = handleAddModel;
     panel.querySelector('#new-model-id').onkeydown = (e) => { if (e.key === 'Enter') handleAddModel(); };
     panel.querySelector('#workflow-select').onchange = handleWorkflowChange;
@@ -1635,7 +1459,6 @@ function createSettingsPanel(options) {
     panel.querySelector('#btn-new-workflow').onclick = handleNewWorkflow;
 
     panel.querySelector('#btn-export-diagnostics').onclick = () => showDiagnosticExport();
-    panel.querySelector('#btn-upload-diagnostics').onclick = event => { if (event.isTrusted) showDiagnosticExport(true); };
 
     // 配置导出
     panel.querySelector('#btn-export-config').onclick = () => {
@@ -1708,118 +1531,6 @@ function createSettingsPanel(options) {
     }
 
     const presetFileInput = panel.querySelector('#import-preset-file');
-    const cloud = id => panel.querySelector('#cloud-' + id);
-    const cloudStatus = message => { cloud('status').textContent = message; };
-    let cloudBusy = false;
-    const cloudErrors = {
-        sign_in_required: '请先登录五加一账号，再回到这里重试。',
-        changed: '云端已更新，请先同步最新内容，再决定是否保存本地修改。',
-        missing_source: '当前账号下找不到原方案，请重新拉取云端方案。',
-        invalid_preset: '请先保存完整的参考答案和评卷标准。',
-        quota_exceeded: '云端空间不足，请先整理方案。',
-        not_found: '方案已删除或分享已取消，请核对分享码。',
-        duplicate_name: '云端已有同名方案，请先拉取该方案，或为本地方案改名。',
-        invalid_location: '请检查方案名称和所在文件夹。',
-        storage_busy: '当前使用人数较多，请稍后重试。',
-        item_limit: '方案数量已达上限，请先整理云端方案。'
-    };
-    async function cloudAction(action, needsLogin = true) {
-        if (cloudBusy) return;
-        const state = window.aiGradingState;
-        const name = PresetManager.data.active;
-        const idle = () => !state.isRunning && !state.isPaused && !state.hasUnsavedChanges && name === PresetManager.data.active;
-        if (!idle()) return cloudStatus(state.hasUnsavedChanges ? '请先保存当前方案的修改。' : '请先结束当前批改，再操作云端方案。');
-        cloudBusy = true;
-        cloud('result').hidden = true;
-        try {
-            if (needsLogin && !markerPresetSession()) {
-                const nonce = markerRandomHex(16);
-                GM_setValue(PRESET_CONNECT, { nonce, expires: Date.now() + 180000 });
-                cloudStatus('请在工具站登录五加一账号，完成后回到本页。');
-                GM_openInTab(MARKER_TOOLS_ORIGIN + '/#presets', { active: true, setParent: true });
-                for (let i = 0; i < 180 && !markerPresetSession() && GM_getValue(PRESET_CONNECT)?.nonce === nonce; i++)
-                    await new Promise(resolve => setTimeout(resolve, 1000));
-                if (!markerPresetSession()) throw Error('sign_in_required');
-            }
-            if (!idle()) return cloudStatus('当前批改状态已变化，请重新操作。');
-            cloudStatus('正在读取云端方案…');
-            await action(name, idle);
-        } catch (err) {
-            cloudStatus(cloudErrors[err.code] || cloudErrors[err.message] || '暂时无法操作云端方案，请稍后重试。');
-        } finally { cloudBusy = false; }
-    }
-    const cloudClick = (id, fn) => { cloud(id).onclick = () => cloudAction(fn); };
-    async function pullCloud(source, idle, localName) {
-        const doc = await requestCloudPreset(source.share
-            ? { action: 'open', share: source.share } : { action: 'read', id: source.id });
-        if (!idle()) return cloudStatus('本地状态已变化，请重新操作。');
-        if (localName && doc.revision === source.revision) return cloudStatus('云端没有新的修改。');
-        const name = localName || doc.name;
-        const portable = portableMarkerPreset(name, doc.preset);
-        const prompt = localName ? '用最新内容更新当前方案？本地修改将被覆盖。'
-            : '导入并切换到「' + escapeSettingsHtml(name) + '」？请在批改前核对答案、评卷标准和工作流。';
-        if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消同步。');
-        if (!await importSinglePreset(portable, { idle, replace: !!localName })) return cloudStatus('本地方案保持不变。');
-        markerSource(name, { id: source.id, share: source.share, revision: doc.revision });
-        cloudStatus('已切换到「' + name + '」。可随时同步最新内容。');
-    }
-    cloudClick('list', async () => {
-        const { items } = await requestCloudPreset({ action: 'list' });
-        const files = items.filter(row => !row.folder);
-        cloud('files').replaceChildren(...files.map(item => new Option(cloudPresetPath(item, items), item.id)));
-        cloud('library').hidden = files.length === 0;
-        cloudStatus(files.length ? '请选择需要的云端方案。' : '云端还没有方案，可先保存当前方案。');
-    });
-    cloudClick('pull', (_, idle) => pullCloud({ id: cloud('files').value }, idle));
-    cloud('import').onclick = () => {
-        const share = markerShareKey(cloud('key').value);
-        if (!share) return cloudStatus('请检查分享码或工具站分享链接。');
-        void cloudAction(async (_, idle) => {
-            await pullCloud({ share }, idle);
-            cloud('key').value = '';
-        });
-    };
-    cloudClick('sync', (name, idle) => {
-        const source = markerSource(name);
-        if (!source) return cloudStatus('当前方案尚未关联云端。请先保存到云端，或从云端导入。');
-        return pullCloud(source, idle, name);
-    });
-    for (const id of ['push', 'share']) cloudClick(id, async (name, idle) => {
-        const share = id === 'share';
-        const prompt = share ? '分享「' + escapeSettingsHtml(name) + '」？持有链接或分享码的人将能查看题目、配图、答案、评分规则和后续更新。请确认没有学生个人信息。'
-            : '将「' + escapeSettingsHtml(name) + '」保存到云端？若正在分享，分享内容也会更新。';
-        if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消操作。');
-        const doc = portableMarkerPreset(name, PresetManager.data.list[name]);
-        const item = await publishMarkerPreset(doc, markerSource(name), share);
-        cloudStatus(share ? '分享已就绪。' : '已保存到云端。');
-        if (share) {
-            cloud('code').value = item.code;
-            cloud('url').value = MARKER_TOOLS_ORIGIN + '/#presets=' + item.share;
-            cloud('result').hidden = false;
-        }
-    });
-    for (const id of ['code', 'url']) cloud('copy-' + id).onclick = async () => {
-        const input = cloud(id);
-        try { await navigator.clipboard.writeText(input.value); cloudStatus('已复制。'); }
-        catch (_) { input.focus(); input.select(); cloudStatus('内容已选中，请手动复制。'); }
-    };
-    panel.querySelector('#cloud-preset-send').onclick = () => openMarkerPresets(true);
-    panel.querySelector('#cloud-preset-open').onclick = () => openMarkerPresets(false);
-    panel.querySelector('#cloud-preset-receive').onclick = async () => {
-        if (window.aiGradingState.isRunning || window.aiGradingState.isPaused) return showToast('请先结束当前批改。');
-        if (window.aiGradingState.hasUnsavedChanges) return showToast('请先保存当前方案');
-        const incoming = GM_getValue(MARKER_PRESET_IN, null);
-        if (!incoming || incoming.expires <= Date.now()) {
-            GM_deleteValue(MARKER_PRESET_IN);
-            return showToast('请先在工具站选择方案，点击“发送到脚本”');
-        }
-        if (!await showConfirmModal(`接收方案「${escapeSettingsHtml(incoming.document.name)}」并切换到该方案？`)) return;
-        if (await importSinglePreset(incoming.document, { idle: () => !window.aiGradingState.isRunning &&
-            !window.aiGradingState.isPaused && !window.aiGradingState.hasUnsavedChanges })) {
-            if (incoming.source) markerSource(incoming.document.name, incoming.source);
-            GM_deleteValue(MARKER_PRESET_IN);
-        }
-    };
     // 注意：批改页的按钮在 shell 重组时动态创建，绑定放到重组完成后（见文件末尾 buildSettingsShell 内）
     presetFileInput.onchange = async (e) => {
         const file = e.target.files[0];
@@ -1866,7 +1577,7 @@ function createSettingsPanel(options) {
 
     // 恢复默认设置
     panel.querySelector('#btn-reset-config').onclick = async () => {
-        if (await showConfirmModal('确定要恢复默认设置吗？\n\n将重置：\n• 所有配置方案\n• 供应商与模型\n• 工作流配置\n• 此浏览器的五加一账号连接\n\n此操作不可撤销！')) {
+        if (await showConfirmModal('确定要恢复默认设置吗？\n\n将重置：\n• 所有配置方案\n• 供应商与模型\n• 工作流配置\n\n此操作不可撤销！')) {
             PresetManager.data = {
                 list: { "默认配置": { question: '', answer: '', rubric: '', workflowId: 'fast', gradingMode: 'normal', scoring: { roundStep: 1, roundMethod: 'round' } } },
                 active: "默认配置",
@@ -1877,12 +1588,10 @@ function createSettingsPanel(options) {
             if (ProviderManager.save() === false) return;
             WorkflowManager.data = WorkflowManager._getDefault();
             if (WorkflowManager.save() === false) return;
-            if (!await disconnectMarkerAccount() || !saveQuestionOnboardingPreference(false)) {
-                panel.dispatchEvent(new Event('marker-account-refresh'));
+            if (!saveQuestionOnboardingPreference(false)) {
                 showToast('方案与工作流已重置，部分本地设置未能恢复，请重试。');
                 return;
             }
-            panel.dispatchEvent(new Event('marker-account-refresh'));
             GM_setValue('ai-grading-show-onboarding', true);
             showToast('已恢复默认设置，正在刷新...');
             setTimeout(() => location.reload(), 800);
@@ -2012,10 +1721,10 @@ function setupSettingsMenuLayout(panel) {
     const navItems = [
         { id: 'grading', label: '批改', title: '本题批改', desc: '选择批改模式，核对参考答案、评卷标准和满分。' },
         { id: 'plan', label: '方案', title: '批改方案', desc: '为不同题目保存方案，切换题目时自动使用已绑定的方案。' },
-        { id: 'ai', label: 'AI', title: '账号与模型', desc: '连接批改服务，选择模型或设置双评。' },
+        { id: 'ai', label: 'AI', title: '接口与模型', desc: '配置自定义 OpenAI 兼容服务商，选择模型或设置双评。' },
         { id: 'automation', label: '自动化', title: '连续批改', desc: '设置异常恢复、批阅份数和答卷核对规则。' },
         { id: 'data', label: '数据', title: '历史与备份', desc: '查看评阅记录，管理答题卡图片和配置备份。' },
-        { id: 'about', label: '关于', title: '关于', desc: '查看版本、使用帮助和更新日志。' },
+        { id: 'about', label: '关于', title: '关于', desc: '查看本地版本信息、导出诊断包与更新日志。' },
     ];
 
     const shell = document.createElement('div');
@@ -2051,14 +1760,12 @@ function setupSettingsMenuLayout(panel) {
     }
 
     moveSection('plan', 'preset-select');
-    moveSection('plan', 'cloud-preset-open');
     moveSection('grading', 'mode-normal');
     const gradingModels = document.createElement('section');
     gradingModels.id = 'quick-model-for-grading';
     gradingModels.className = 'quick-model-panel';
     gradingModels.setAttribute('aria-label', '工作流与模型');
     pages.grading.appendChild(gradingModels);
-    pages.grading.insertAdjacentHTML('beforeend', markerWalletMarkup('grading'));
     moveSection('grading', 'answer-preview');
     moveSection('grading', 'scoring-units-list');
     moveSection('grading', 'output-mode-detailed', true);
@@ -2190,23 +1897,7 @@ let remoteChangelogCache = null;
 async function renderChangelog() {
     const container = document.getElementById('changelog-list');
     if (!container) return;
-    if (!container.childElementCount) renderChangelogContent(container, remoteChangelogCache || SCRIPT_CONFIG.CHANGELOG || {});
-    if (!changelogRequest && (changelogCheckedAt === null || Date.now() - changelogCheckedAt >= 300000)) {
-        changelogCheckedAt = Date.now();
-        changelogRequest = retryConfiguration(async () => {
-            const url = SCRIPT_CONFIG.MANIFEST_URL + '?_t=' + Date.now();
-            const manifest = await requestPublicConfiguration(url, 1048576, 15000);
-            const log = manifest?.changelog;
-            if (log && typeof log === 'object' && !Array.isArray(log) && Object.keys(log).length &&
-                Object.values(log).every(lines => Array.isArray(lines) && lines.every(line => typeof line === 'string'))) {
-                remoteChangelogCache = log;
-                return true;
-            }
-        }).finally(() => { changelogRequest = null; });
-    }
-    if (!changelogRequest) return;
-    await changelogRequest;
-    if (remoteChangelogCache && container.isConnected) renderChangelogContent(container, remoteChangelogCache);
+    if (!container.childElementCount) renderChangelogContent(container, SCRIPT_CONFIG.CHANGELOG || {});
 }
 
 // ========== 侧边栏开关 ==========
@@ -2382,10 +2073,11 @@ function fillFormFromActivePreset() {
     // 重置校验状态：清除上一配置残留的错误高亮（showErrors:false 只清不高亮）
     if (typeof validateRequiredFields === 'function') validateRequiredFields({ showErrors: false });
 
-    // 供应商下拉（仅用于管理供应商配置，默认选中 5plus1官方）
+    // 供应商下拉（默认选中当前激活供应商或第一个供应商）
     renderProviderDropdown();
     const currentProviderSelect = document.getElementById('ai-provider');
-    const defaultProvider = ProviderManager.data.providers['5plus1官方'] ? '5plus1官方' : Object.keys(ProviderManager.data.providers)[0];
+    const activeProv = ProviderManager.data.activeProvider;
+    const defaultProvider = (activeProv && ProviderManager.data.providers[activeProv]) ? activeProv : Object.keys(ProviderManager.data.providers)[0];
     if (defaultProvider && currentProviderSelect) {
         currentProviderSelect.value = defaultProvider;
     }
@@ -2873,34 +2565,18 @@ function switchSettingsPage(pageId) {
 }
 
 function updateUIVisibility() {
-    const provider = document.getElementById('ai-provider').value;
-    const apiKeyLink = document.getElementById('api-key-link-container');
-    const manual = document.getElementById('manual-api-field');
-    const accountField = document.getElementById('official-account-field');
     const apiKeyInput = document.getElementById('api-key');
+    const endpointInput = document.getElementById('api-endpoint');
     const apiKeyWarning = document.getElementById('api-key-warning');
     const apiKeyBadge = document.getElementById('api-key-badge');
+    const delProviderBtn = document.getElementById('btn-del-provider');
 
-    const official = provider === '5plus1官方';
-    apiKeyLink.hidden = !official;
-    accountField.hidden = !official;
-    document.getElementById('btn-del-provider').hidden = official;
-    manual.hidden = official && hasSettingsAccount();
-    if (manual.hidden) manual.open = false;
-    manual.querySelector('summary').hidden = !official;
-    if (manual.dataset.official !== String(official)) {
-        manual.dataset.official = String(official);
-        manual.open = !official;
-    }
-    document.getElementById('official-endpoint-field').hidden = !official;
-    document.getElementById('custom-endpoint-field').hidden = official;
-    if (official) {
-        refreshOfficialEndpointOptions();
-        refreshOfficialApiRoutes()?.then(refreshOfficialEndpointOptions);
+    if (delProviderBtn) {
+        delProviderBtn.hidden = Object.keys(ProviderManager.data?.providers || {}).length <= 1;
     }
 
-    // API 密钥未填写时显示警告
-    const hasKey = apiKeyInput.value.trim().length > 0 || hasSettingsAccount();
+    // API 密钥或端点未填写时显示警告
+    const hasKey = Boolean(apiKeyInput?.value.trim() && endpointInput?.value.trim());
     if (apiKeyWarning) {
         apiKeyWarning.classList.toggle('hidden', hasKey);
     }
@@ -2912,11 +2588,10 @@ function updateUIVisibility() {
     updateGroupHints();
     updateSettingsNavBadges();
     updateSettingsHeaderStatus();
-    document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-wallet-refresh'));
 }
 
 function hasSettingsAccount() {
-    return document.getElementById('ai-provider')?.value === '5plus1官方' && Boolean(markerManagedAccount());
+    return false;
 }
 
 function updateGroupHints() {
@@ -3252,16 +2927,11 @@ async function handleNewProvider() {
     document.getElementById('ai-provider').value = name;
     handleProviderChange();
     renderModelList();
-    document.getElementById('api-key-link-container').hidden = true;
     showToast(`供应商「${name}」创建成功`);
 }
 
 async function handleDeleteProvider() {
     const name = document.getElementById('ai-provider').value;
-    if (name === '5plus1官方') {
-        showAlertModal("默认供应商「5plus1官方」不允许删除！");
-        return;
-    }
     if (Object.keys(ProviderManager.data.providers).length <= 1) {
         showAlertModal("必须至少保留一个供应商！");
         return;
@@ -3329,143 +2999,12 @@ function renderWorkflowDropdown(selectedId) {
     renderWorkflowInfo();
 }
 
-function markerWalletMarkup(location) {
-    return '<div class="marker-wallet-line" id="marker-wallet' + (location === 'grading' ? '-grading' : '') + '" hidden>' +
-        '<span class="marker-wallet-summary"><strong>5plus1API 余额</strong> <output role="status" data-marker-wallet-value></output></span>' +
-        '<span class="marker-wallet-actions"><button type="button" class="preset-btn" data-marker-wallet-refresh data-fp-tooltip="查询最新余额">刷新</button>' +
-        '<button type="button" class="preset-btn" data-marker-wallet-reconnect data-fp-tooltip="重新授权当前五加一账号" hidden>重新连接</button>' +
-        '<a class="preset-btn marker-balance-link" data-marker-wallet-recharge target="_blank" rel="noopener noreferrer" data-fp-tooltip="打开五加一钱包">充值</a>' +
-        '<button type="button" class="fp-embedded-text-link" data-marker-wallet-disconnect data-fp-tooltip="解除此浏览器的账号绑定" hidden>解除绑定</button>' +
-        '<button type="button" class="fp-embedded-text-link" data-marker-wallet-cancel hidden>取消授权</button></span></div>';
+function markerWalletMarkup() {
+    return '';
 }
 
-function bindMarkerWalletSettings(panel) {
-    const views = [...panel.querySelectorAll('.marker-wallet-line')];
-    const cards = views.map(view => ({
-        value: view.querySelector('[data-marker-wallet-value]'),
-        refresh: view.querySelector('[data-marker-wallet-refresh]'),
-        reconnect: view.querySelector('[data-marker-wallet-reconnect]'),
-        disconnect: view.querySelector('[data-marker-wallet-disconnect]'),
-        cancel: view.querySelector('[data-marker-wallet-cancel]')
-    }));
-    views.forEach(view => { view.querySelector('[data-marker-wallet-recharge]').href = markerAccountPortalUrl(); });
-    const showValue = value => cards.forEach(card => { card.value.textContent = value; });
-    let active, current, reconnection, needsReconnect = false, confirming = false, checkedAt = 0;
-    function updateActions() {
-        for (const card of cards) {
-            card.refresh.hidden = needsReconnect || !!reconnection;
-            card.refresh.disabled = !!active;
-            card.reconnect.hidden = !needsReconnect;
-            card.reconnect.disabled = !!reconnection;
-            card.disconnect.hidden = !current?.managed;
-            card.disconnect.disabled = !!reconnection || confirming;
-            card.cancel.hidden = !reconnection;
-        }
-    }
-    function clearRequest() {
-        active?.abort();
-        active = null;
-    }
-    function accountChanged() {
-        panel.dispatchEvent(new Event('marker-account-refresh'));
-        panel.dispatchEvent(new Event('marker-quick-model-refresh'));
-    }
-    async function sync(force = false) {
-        const workflow = WorkflowManager.getWorkflow(panel.querySelector('#workflow-select').value);
-        const principal = workflow?.model?.provider;
-        const provider = panel.querySelector('#ai-provider').value;
-        const credential = principal && principal !== '5plus1官方' ? null : markerWalletCredential(provider);
-        views.forEach(view => { view.hidden = !credential; });
-        if (current?.credential !== credential?.credential || current?.managed !== credential?.managed) {
-            clearRequest();
-            current = credential;
-            needsReconnect = markerWalletNeedsReconnect(credential);
-            checkedAt = 0;
-        }
-        if (!credential || !panel.classList.contains('open') ||
-            !views.some(view => view.closest('.settings-page.active'))) {
-            clearRequest();
-            if (!credential) showValue('');
-            updateActions();
-            return;
-        }
-        updateActions();
-        if (reconnection) return;
-        if (needsReconnect) {
-            showValue('重新连接账号后可读取余额');
-            return;
-        }
-        if (active || (!force && checkedAt && Date.now() - checkedAt < 60000)) return;
-        const request = new AbortController();
-        active = request;
-        updateActions();
-        showValue('正在查询…');
-        try {
-            const balance = await readMarkerWallet(credential.credential, request.signal);
-            if (!request.signal.aborted) showValue(balance);
-        } catch (error) {
-            if (request.signal.aborted) return;
-            needsReconnect = markerWalletNeedsReconnect(credential, error.status);
-            showValue(!credential.managed && error.status === 403 ? '请在 5plus1API 密钥设置中开启查询用户额度' :
-                needsReconnect ? '重新连接账号后可读取余额' : '暂未获取余额，可稍后刷新');
-        } finally {
-            if (active === request) {
-                checkedAt = Date.now();
-                active = null;
-                updateActions();
-            }
-        }
-    }
-    panel.addEventListener('marker-wallet-refresh', () => { void sync(); });
-    for (const card of cards) {
-        card.refresh.onclick = () => { void sync(true); };
-        card.cancel.onclick = () => reconnection?.abort();
-        card.reconnect.onclick = async event => {
-            const account = markerManagedAccount();
-            if (!event.isTrusted || !needsReconnect || !current?.managed || !account || reconnection || confirming) return;
-            clearRequest();
-            reconnection = new AbortController();
-            updateActions();
-            showValue('正在打开五加一账号授权页…');
-            try {
-                await connectMarkerAccount({
-                    expectedAccountId: account.accountId, signal: reconnection.signal,
-                    onWaiting: () => showValue(markerConnectionMessage('pending'))
-                });
-                current = undefined;
-                needsReconnect = false;
-                showToast('五加一账号已重新连接');
-            } catch (error) {
-                showValue(markerConnectionMessage(error.code || error.message));
-            } finally {
-                reconnection = null;
-                if (needsReconnect) updateActions();
-                else accountChanged();
-            }
-        };
-        card.disconnect.onclick = async () => {
-            const account = markerManagedAccount();
-            if (!current?.managed || !account || reconnection || confirming) return;
-            confirming = true;
-            updateActions();
-            let cancelled = false;
-            try {
-                cancelled = !await showConfirmModal('解除此浏览器的五加一账号绑定？之后仍可重新连接。');
-                if (cancelled) return;
-                const latest = markerManagedAccount();
-                if (latest?.accountId !== account.accountId || latest?.uploadToken !== account.uploadToken ||
-                    latest?.connectionToken !== account.connectionToken ||
-                    latest?.apiKey !== account.apiKey) return;
-                const disconnected = await disconnectMarkerAccount();
-                showToast(disconnected ? '已解除五加一账号绑定' : '暂未解除账号绑定，请重试');
-                accountChanged();
-            } finally {
-                confirming = false;
-                updateActions();
-                if (cancelled) card.disconnect.focus();
-            }
-        };
-    }
+function bindMarkerWalletSettings() {
+    return;
 }
 
 function bindQuickModelSettings(panel) {
@@ -4075,7 +3614,7 @@ function saveAISettings(event) {
     // 保存供应商配置（仅保存当前编辑的供应商，不设置"活跃"供应商）
     const provider = ProviderManager.getProvider(providerName);
     if (provider) {
-        if (providerName !== '5plus1官方') provider.endpoint = document.getElementById('api-endpoint').value;
+        provider.endpoint = document.getElementById('api-endpoint').value.trim();
         provider.apiKey = document.getElementById('api-key').value;
         if (ProviderManager.save() === false) return;
     }
@@ -4340,7 +3879,7 @@ function showOnboardingDialog(forceShow, mode) {
     _onboardingDialogOpen = true;
 
     mode = mode || 'first-launch';
-    if (!forceShow && ProviderManager.hasApiKey('5plus1官方') && mode !== 'new-question') {
+    if (!forceShow && ProviderManager.hasAnyConfiguredProvider() && mode !== 'new-question') {
         _onboardingDialogOpen = false;
         return;
     }
@@ -4358,11 +3897,12 @@ function showOnboardingDialog(forceShow, mode) {
     let presetName = '';
     let gradingMode = 'trial';
     let selectedWorkflow = 'fast';
-    let connectedBackup = '';
-    let manualKeyEntry = false;
-    let manualKeyDraft;
-    let accountCheck;
-    let celebrate = false;
+    const initialProviderName = Object.keys(ProviderManager.data?.providers || {})[0] || 'OpenAI兼容';
+    const initialProvider = ProviderManager.getProvider(initialProviderName) || {};
+    let obProviderName = initialProviderName;
+    let obEndpoint = initialProvider.endpoint || 'https://api.openai.com/v1/chat/completions';
+    let obApiKey = initialProvider.apiKey || '';
+    let obModelId = Object.keys(initialProvider.models || {})[0] || 'gpt-4o-mini';
     let needsGradingDetails = true;
     let detectedUnits = [];  // 检测到的小题列表
 
@@ -4378,28 +3918,23 @@ function showOnboardingDialog(forceShow, mode) {
         return { isFirst, hasApiStep, apiStep, nameModeStep, workflowStep, ctxStep, doneStep };
     }
 
-    const sameAccountCredential = (a, b) => a && b && a.accountId === b.accountId && a.apiKey === b.apiKey;
-
     function render() {
         const s = getStepInfo();
-        const account = s.apiStep && markerManagedAccount();
-        if (s.apiStep && !sameAccountCredential(accountCheck, account)) accountCheck = null;
-        const title = s.apiStep ? account ? '五加一账号已连接' : manualKeyEntry ? '输入 API 密钥' : '连接批改服务'
+        const title = s.apiStep ? '配置 AI 接口'
             : s.nameModeStep ? '配置方案' : s.workflowStep ? '选择评分方式' : s.ctxStep ? '填写批改资料' : '方案已保存';
 
         overlay.innerHTML = `
             <div class="ai-modal-card ${s.apiStep ? 'ai-onboarding-account' : s.workflowStep ? 'ai-onboarding-workflow' : ''}" role="dialog" aria-modal="true" aria-labelledby="ob-title"
-                ${s.apiStep && !account && !manualKeyEntry ? 'data-marker-account-controls="onboarding"' : ''}
                 style="max-height:85vh;display:flex;flex-direction:column;">
                 <div class="ai-modal-header" style="display:flex;align-items:center;gap:10px;padding:20px 24px 12px;border-bottom:1px solid rgba(0,0,0,0.06);flex-shrink:0;">
                     ${s.apiStep || s.workflowStep ? '' : '<span aria-hidden="true" style="font-size:20px;">🎓</span>'}
                     <span id="ob-title">${title}</span>
                 </div>
                 <div class="ai-modal-body" style="overflow-y:auto;flex:1;min-height:0;padding:20px 24px;">
-                    ${s.apiStep ? renderApiStep(account) : s.nameModeStep ? renderNameModeStep() : s.workflowStep ? renderWorkflowStep() : s.ctxStep ? renderCtxStep() : renderDoneStep()}
+                    ${s.apiStep ? renderApiStep() : s.nameModeStep ? renderNameModeStep() : s.workflowStep ? renderWorkflowStep() : s.ctxStep ? renderCtxStep() : renderDoneStep()}
                 </div>
                 <div class="ai-modal-footer" style="padding:12px 24px 20px;border-top:1px solid rgba(0,0,0,0.06);flex-shrink:0;">
-                    ${s.apiStep ? renderApiActions(account) : s.nameModeStep ? `
+                    ${s.apiStep ? renderApiActions() : s.nameModeStep ? `
                         ${s.hasApiStep ? '<button class="ai-modal-btn-cancel" id="ob-back">上一步</button>' : '<button class="ai-modal-btn-cancel" id="ob-skip-question" style="min-height:44px;">跳过</button>'}
                         <button class="ai-modal-btn-confirm" id="ob-next" style="min-height:44px;">继续</button>
                     ` : s.workflowStep ? `
@@ -4414,143 +3949,41 @@ function showOnboardingDialog(forceShow, mode) {
                 </div>
             </div>
         `;
-        bindEvents(account);
-        if (account && !accountCheck && !_onboardingReconnect) queueMicrotask(() => {
-            if (!accountCheck) testOnboardingAccountRoute();
-        });
+        bindEvents();
     }
 
-    function renderApiStep(account) {
-        if (account) {
-            const result = accountCheck?.result;
-            const confirmed = Boolean(result?.success);
-            const pieces = celebrate && confirmed
-                ? Array.from({length: 8}, (_, index) => `<i style="--angle:${index * 45}deg;--piece:${index % 2 ? '#FCA948' : '#348B6B'}"></i>`).join('') : '';
-            celebrate = false;
-            const message = _onboardingReconnect ? '正在打开五加一账号授权页…'
-                : accountCheck?.reconnectError || (confirmed ? `${resolveOfficialApiLine(result.line).name}已通过测试。`
-                : result?.reason === 'balance' ? '5plus1API 批改账户余额不足。'
-                    : result?.reason === 'service' ? '批改请求未通过。请核对账户余额或模型权限。'
-                    : result?.reason === 'invalid' ? '当前账号连接无法使用，请重新连接账号。'
-                        : result ? OFFICIAL_ROUTE_DELAY_MESSAGES[result.reason] || '暂时无法连接批改线路，请检查网络后重试。'
-                            : '正在测试批改线路…');
-            return `<div class="ai-onboarding-result" role="status">
-                ${confirmed ? `<div class="ai-onboarding-check" aria-hidden="true">✓${pieces}</div>` : ''}
-                ${confirmed ? '<strong>批改服务已就绪</strong>' : ''}
-                <p id="ob-status">${escapeSettingsHtml(message)}</p>
-                ${result?.reason === 'balance' ? `<a class="ai-onboarding-later" href="${markerAccountPortalUrl()}" target="_blank" rel="noopener noreferrer">查看余额与充值</a>` : ''}
-                ${confirmed ? '<p>接下来，为当前题目配置批改方案。</p>' : ''}
-            </div>`;
-        }
-        if (manualKeyEntry) return `
-            <div class="ai-onboarding-manual" id="ob-api-manual">
-                <label for="ob-apikey">API 密钥</label>
-                <input class="ai-modal-input" type="password" id="ob-apikey" autocomplete="off"
-                    placeholder="输入 5plus1API 密钥">
-                <a class="fp-embedded-text-link" id="ob-get-apikey" href="${markerAccountPortalUrl('/keys')}" target="_blank" rel="noopener noreferrer">获取 API 密钥</a>
-            </div>
-            <p id="ob-status" data-marker-status role="status"></p>
-        `;
+    function renderApiStep() {
         return `
-            <p class="ai-onboarding-intro">登录后即可开通批改服务。</p>
-            <div class="ai-onboarding-choices fp-embedded-action-choices">
-                <button type="button" class="ai-modal-btn-confirm" data-marker-login>登录五加一账号</button>
-                <a class="fp-embedded-text-link" id="ob-api-choice" href="#ob-api-manual">或使用已有 API 密钥</a>
+            <p class="ai-onboarding-intro" style="margin-bottom:14px;">请填写任意支持视觉（图片输入）的 OpenAI 兼容接口信息，密钥仅保存在本地浏览器。</p>
+            <div class="form-group">
+                <label for="ob-provider-name">供应商名称</label>
+                <input class="ai-modal-input" type="text" id="ob-provider-name" value="${escapeSettingsHtml(obProviderName)}" placeholder="如 OpenAI兼容、DeepSeek、阿里云百炼">
             </div>
-            <p id="ob-status" data-marker-status role="status"></p>
+            <div class="form-group">
+                <label for="ob-endpoint">服务网关 URL</label>
+                <input class="ai-modal-input" type="text" id="ob-endpoint" value="${escapeSettingsHtml(obEndpoint)}" placeholder="https://api.openai.com/v1/chat/completions">
+            </div>
+            <div class="form-group">
+                <label for="ob-apikey">API 密钥</label>
+                <input class="ai-modal-input" type="password" id="ob-apikey" autocomplete="off" value="${escapeSettingsHtml(obApiKey)}" placeholder="输入 API 密钥">
+            </div>
+            <div class="form-group">
+                <label for="ob-model">默认模型 ID</label>
+                <input class="ai-modal-input" type="text" id="ob-model" value="${escapeSettingsHtml(obModelId)}" placeholder="如 gpt-4o-mini、qwen-vl-max">
+            </div>
+            <div id="ob-status" role="status" style="font-size:12px;padding:8px 12px;border-radius:6px;margin-top:8px;display:none;"></div>
         `;
     }
 
-    function renderApiActions(account) {
-        const later = '<a class="ai-onboarding-later" href="#" id="ob-skip">稍后设置</a>';
-        if (account) {
-            const result = accountCheck?.result;
-            if (_onboardingReconnect) {
-                return later + '<button type="button" class="ai-modal-btn-cancel" data-marker-cancel>取消授权</button>';
-            }
-            const label = result?.success ? '配置批改方案'
-                : result?.reason === 'invalid' ? '重新连接账号' : result ? '重试线路测试' : '正在测试…';
-            return later + `<button type="button" class="ai-modal-btn-confirm" id="ob-next" ${result ? '' : 'disabled'}>${label}</button>`;
-        }
-        if (manualKeyEntry) return `
-            <button type="button" class="ai-modal-btn-cancel" id="ob-api-back">返回</button>
-            <button type="button" class="ai-modal-btn-confirm" id="ob-next">验证并继续</button>
+    function renderApiActions() {
+        return `
+            <button type="button" class="ai-modal-btn-cancel" id="ob-skip">稍后设置</button>
+            <button type="button" class="ai-modal-btn-confirm" id="ob-next">保存并继续</button>
         `;
-        return later + '<button type="button" class="ai-modal-btn-cancel" data-marker-cancel style="display:none">取消授权</button>';
-    }
-
-    async function reconnectOnboardingAccount(account) {
-        if (!overlay.isConnected || _onboardingReconnect || _onboardingApiCheck) return;
-        if (!sameAccountCredential(account, markerManagedAccount())) {
-            render();
-            return;
-        }
-        const controller = new AbortController();
-        _onboardingReconnect = controller;
-        render();
-        let error;
-        try {
-            await connectMarkerAccount({
-                expectedAccountId: account.accountId,
-                signal: controller.signal,
-                onWaiting: () => {
-                    if (controller === _onboardingReconnect && overlay.isConnected) {
-                        overlay.querySelector('#ob-status').textContent = markerConnectionMessage('pending');
-                    }
-                },
-            });
-        } catch (failure) { error = failure; }
-        if (controller !== _onboardingReconnect || !overlay.isConnected) return;
-        _onboardingReconnect = null;
-        if (error) {
-            if (sameAccountCredential(accountCheck, markerManagedAccount())) {
-                accountCheck.reconnectError = markerConnectionMessage(error.code || error.message);
-            }
-            render();
-            return;
-        }
-        accountCheck = null;
-        if (markerManagedAccount()) await testOnboardingAccountRoute();
-        else render();
-    }
-
-    async function testOnboardingAccountRoute() {
-        const account = markerManagedAccount();
-        if (!overlay.isConnected || !getStepInfo().apiStep || !account || _onboardingApiCheck || _onboardingReconnect) return;
-        const controller = new AbortController();
-        _onboardingApiCheck = controller;
-        accountCheck = { accountId: account.accountId, apiKey: account.apiKey };
-        render();
-        const showProgress = message => {
-            if (controller === _onboardingApiCheck && overlay.isConnected) {
-                overlay.querySelector('#ob-status').textContent = message;
-            }
-        };
-        let result;
-        try {
-            result = await verifyOfficialApiKey(account.apiKey, {
-                line: getOfficialApiLine(ProviderManager.getProvider('5plus1官方')),
-                signal: controller.signal,
-                onRetry: () => showProgress('正在重试当前线路…'),
-                onFallback: () => showProgress('正在测试另一条线路…'),
-            });
-        } catch (_) { result = { success: false, reason: 'network' }; }
-        if (controller !== _onboardingApiCheck || !overlay.isConnected) return;
-        _onboardingApiCheck = null;
-        if (!sameAccountCredential(account, markerManagedAccount())) {
-            accountCheck = null;
-            render();
-            return;
-        }
-        accountCheck.result = result;
-        rememberVerifiedOfficialRoute(result);
-        celebrate = result.success;
-        render();
     }
 
     function renderNameModeStep() {
         return `
-            ${connectedBackup ? `<p role="status" style="font-size:13px;margin:0 0 14px;">已连接${escapeSettingsHtml(connectedBackup)}，可在供应商与模型设置中切换。</p>` : ''}
             <div class="form-group">
                 <label for="ob-preset-name">配置方案名称</label>
                 <input type="text" id="ob-preset-name" placeholder="例如: 语文作文、数学大题" value="${escapeSettingsHtml(presetName)}" style="width:100%;">
@@ -4676,7 +4109,7 @@ function showOnboardingDialog(forceShow, mode) {
         `;
     }
 
-    function bindEvents(account) {
+    function bindEvents() {
         const s = getStepInfo();
 
         if (s.apiStep) {
@@ -4684,109 +4117,49 @@ function showOnboardingDialog(forceShow, mode) {
             const skip = overlay.querySelector('#ob-skip');
             if (skip) skip.onclick = event => {
                 event.preventDefault();
-                if (!account) cancelMarkerConnection();
                 hideOnboardingDialog();
             };
-            if (account) {
-                if (_onboardingReconnect) {
-                    const cancel = overlay.querySelector('[data-marker-cancel]');
-                    cancel.onclick = () => _onboardingReconnect?.abort();
-                    cancel.focus();
+            next.onclick = () => {
+                const pName = overlay.querySelector('#ob-provider-name')?.value?.trim();
+                const endpoint = overlay.querySelector('#ob-endpoint')?.value?.trim();
+                const key = overlay.querySelector('#ob-apikey')?.value?.trim();
+                const modelId = overlay.querySelector('#ob-model')?.value?.trim();
+                if (!pName || ['__proto__', 'constructor', 'prototype'].includes(pName)) { showStatus('请输入有效的供应商名称', 'error'); return; }
+                if (!endpoint || !/^https?:\/\//i.test(endpoint)) { showStatus('请输入以 http:// 或 https:// 开头的服务网关 URL', 'error'); return; }
+                if (!key) { showStatus('请输入 API 密钥', 'error'); return; }
+                if (!modelId) { showStatus('请输入默认模型 ID', 'error'); return; }
+
+                const existing = ProviderManager.getProvider(pName);
+                const models = existing?.models ? { ...existing.models } : {};
+                if (!models[modelId]) models[modelId] = { label: modelId, tags: [] };
+                ProviderManager.data.providers[pName] = { endpoint, apiKey: key, models };
+                ProviderManager.data.activeProvider = pName;
+                ProviderManager.data.activeModel = modelId;
+                if (ProviderManager.save() === false) {
+                    showStatus('供应商配置保存失败，请重试', 'error');
                     return;
                 }
-                const result = accountCheck?.result;
-                next.onclick = result?.success ? () => {
-                    if (!sameAccountCredential(account, markerManagedAccount())) { render(); return; }
-                    currentStep++;
-                    render();
-                } : result?.reason === 'invalid' ? event => {
-                    if (event.isTrusted) return reconnectOnboardingAccount(account);
-                } : testOnboardingAccountRoute;
-                if (result) next.focus();
-                return;
-            }
-            if (!manualKeyEntry) {
-                const login = overlay.querySelector('[data-marker-login]');
-                bindMarkerAccountControls(overlay, () => {
-                    if (login.isConnected && markerManagedAccount()) render();
-                });
-                overlay.querySelector('#ob-api-choice').onclick = event => {
-                    event.preventDefault();
-                    if (login.disabled) cancelMarkerConnection();
-                    manualKeyEntry = true;
-                    render();
-                };
-                login.focus();
-                return;
-            }
-            const input = overlay.querySelector('#ob-apikey');
-            input.value = manualKeyDraft ?? (ProviderManager.getProvider('5plus1官方')?.apiKey || '');
-            input.focus();
-            const keyLink = overlay.querySelector('#ob-get-apikey');
-            keyLink.onclick = () => { keyLink.href = markerAccountPortalUrl('/keys'); };
-            overlay.querySelector('#ob-api-back').onclick = () => {
-                manualKeyDraft = input.value;
-                _onboardingApiCheck?.abort();
-                _onboardingApiCheck = null;
-                manualKeyEntry = false;
-                render();
-                overlay.querySelector('#ob-api-choice')?.focus();
-            };
-            next.onclick = async () => {
-                if (_onboardingApiCheck) return;
-                if (markerConnection) { showStatus('请稍候片刻，再验证密钥。', 'progress'); return; }
-                const key = input.value.trim();
-                if (!key) { showStatus('请输入 API 密钥', 'error'); return; }
-
-                // 清除之前的错误提示
-                const statusEl = overlay.querySelector('#ob-status');
-                if (statusEl) statusEl.style.display = 'none';
-
-                const btn = overlay.querySelector('#ob-next');
-                btn.disabled = true;
-                input.disabled = true;
-                btn.innerHTML = '<span class="upd-spinner-light"></span> 验证中...';
-
-                // 确保 spinner 样式存在（浅色版本用于深色背景）
-                if (!document.getElementById('upd-spinner-light-style')) {
-                    const s = document.createElement('style');
-                    s.id = 'upd-spinner-light-style';
-                    s.textContent = '.upd-spinner-light{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,0.3);border-top-color:#ffffff;border-radius:50%;animation:upd-spin .6s linear infinite;vertical-align:middle;margin-right:4px}@keyframes upd-spin{to{transform:rotate(360deg)}}';
-                    document.head.appendChild(s);
-                }
-
-                const controller = new AbortController();
-                _onboardingApiCheck = controller;
-                const result = await verifyOfficialApiKey(key, {
-                    line: getOfficialApiLine(ProviderManager.getProvider('5plus1官方')),
-                    signal: controller.signal,
-                    onRetry: () => showStatus('正在重试当前线路…', 'progress'),
-                    onFallback: () => showStatus('正在测试另一条线路…', 'progress'),
-                });
-                if (controller !== _onboardingApiCheck) return;
-                _onboardingApiCheck = null;
-                if (!overlay.isConnected) return;
-                btn.disabled = false; btn.textContent = '验证并继续';
-                input.disabled = false;
-                if (result.success) {
-                    if (!ProviderManager.saveOfficialConnection(result.selection, key)) {
-                        showStatus('连接设置尚未保存，请核对其他页面的修改', 'error');
-                        return;
+                for (const wf of Object.values(WorkflowManager.data?.workflows || {})) {
+                    if (wf?.isBuiltin) {
+                        wf.model = { provider: pName, model: modelId, explicit: true, reasoningEffort: '' };
+                        if (wf.dualEval) {
+                            wf.dualEval.secondary = { provider: pName, model: modelId, explicit: true, reasoningEffort: '' };
+                            wf.dualEval.arbitration = { provider: pName, model: modelId, explicit: true, reasoningEffort: '' };
+                        }
                     }
-                    rememberVerifiedOfficialRoute(result);
-                    manualKeyDraft = undefined;
-                    connectedBackup = result.line !== result.preferred ? resolveOfficialApiLine(result.line).name : '';
-                    currentStep++; render();
-                } else if (result.reason === 'invalid') {
-                    showStatus('密钥无效，请检查是否正确', 'error');
-                } else if (result.reason === 'balance') {
-                    showStatus('批改账户余额不足，请充值后重试。', 'error');
-                } else if (result.reason === 'service') {
-                    showStatus('已连接服务，但验证未完成。请检查账户余额和模型权限后重试。', 'error');
-                } else {
-                    showStatus(OFFICIAL_ROUTE_DELAY_MESSAGES[result.reason]
-                        || '暂时无法连接 5plus1API。请检查网络后重试，或稍后在设置中选择端点。', 'error');
                 }
+                WorkflowManager.save();
+                obProviderName = pName;
+                obEndpoint = endpoint;
+                obApiKey = key;
+                obModelId = modelId;
+                if (document.getElementById('ai-grading-settings')) {
+                    renderProviderDropdown();
+                    fillFormFromActivePreset();
+                    updateUIVisibility();
+                }
+                currentStep++;
+                render();
             };
         } else if (s.nameModeStep) {
             if (s.hasApiStep) overlay.querySelector('#ob-back').onclick = () => { currentStep--; render(); };
@@ -4951,7 +4324,7 @@ function showOnboardingDialog(forceShow, mode) {
 }
 
 // ========== 余额不足提示 ==========
-function showInsufficientBalanceDialog(isOfficial) {
+function showInsufficientBalanceDialog() {
     ensureModalStyles();
     const overlay = document.createElement('div');
     overlay.className = 'ai-modal-overlay';
@@ -4960,22 +4333,15 @@ function showInsufficientBalanceDialog(isOfficial) {
         <div class="ai-modal-card" style="max-width:420px;">
             <div class="ai-modal-header" style="display:flex;align-items:center;gap:10px;">
                 <span style="font-size:20px;">⚠️</span>
-                <span>余额不足</span>
+                <span>余额或配额不足</span>
             </div>
             <div class="ai-modal-body">
                 <p style="font-size:13px;color:#666;line-height:1.6;margin-bottom:16px;">
-                    ${isOfficial
-                        ? '您的 5plus1 API 余额不足，无法继续批改。请前往充值页面完成充值。'
-                        : '您的 API 余额不足，请前往对应平台充值后再试。'
-                    }
+                    当前 API 账户余额或配额不足，请检查对应服务商平台的账户状态后再试。
                 </p>
             </div>
             <div class="ai-modal-footer">
                 <button class="ai-modal-btn-cancel" id="balance-close">关闭</button>
-                ${isOfficial
-                    ? '<button class="ai-modal-btn-confirm" id="balance-topup">前往充值</button>'
-                    : ''
-                }
             </div>
         </div>
     `;
@@ -4983,11 +4349,4 @@ function showInsufficientBalanceDialog(isOfficial) {
 
     overlay.querySelector('#balance-close').onclick = () => overlay.remove();
     overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
-
-    if (isOfficial) {
-        overlay.querySelector('#balance-topup').onclick = () => {
-            window.open(markerAccountPortalUrl(), '_blank', 'noopener');
-            overlay.remove();
-        };
-    }
 }

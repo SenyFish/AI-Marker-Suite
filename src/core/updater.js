@@ -219,27 +219,7 @@ function switchChannel(channel) {
  * @returns {Promise<string|null>} stable 渠道的最新版本号，失败返回 null
  */
 function checkStableVersion() {
-    return new Promise(resolve => {
-        const stableUrls = (SCRIPT_CONFIG.CHANNELS || {}).stable || {};
-        const manifestUrl = stableUrls.manifestUrl || SCRIPT_CONFIG.MANIFEST_URL;
-        GM_xmlhttpRequest({
-            method: 'GET',
-            url: manifestUrl + '?_t=' + Date.now(),
-            timeout: 5000,
-            onload: function(res) {
-                if (res.status >= 200 && res.status < 300) {
-                    try {
-                        const manifest = JSON.parse(res.responseText);
-                        resolve(manifest.version || null);
-                        return;
-                    } catch {}
-                }
-                resolve(null);
-            },
-            onerror: () => resolve(null),
-            ontimeout: () => resolve(null)
-        });
-    });
+    return Promise.resolve(null);
 }
 
 /**
@@ -539,37 +519,8 @@ function handleUpdateResult(remoteVersion, remoteChangelog, force, restoreBtn) {
 /**
  * 降级检查：下载完整脚本文件（~180KB）
  */
-function fallbackCheckFullScript(force, btn, restoreBtn, now) {
-    console.log('[更新检查] manifest.json 检查失败，降级检查完整脚本...');
-
-    const channelUrls = getChannelUrls();
-
-    GM_xmlhttpRequest({
-        method: 'GET',
-        url: channelUrls.scriptUrl + '?_t=' + now,
-        timeout: 15000,
-        onload: function(res) {
-            if (res.status < 200 || res.status >= 300) {
-                console.warn(`[更新检查] 请求失败，状态码: ${res.status}`);
-                if (restoreBtn) restoreBtn();
-                if (force) showToast('检查更新失败，服务器返回错误');
-                return;
-            }
-            const remoteVersion = extractRemoteVersion(res.responseText);
-            const remoteChangelog = extractRemoteChangelog(res.responseText);
-            handleUpdateResult(remoteVersion, remoteChangelog, force, restoreBtn);
-        },
-        onerror: function() {
-            if (restoreBtn) restoreBtn();
-            console.warn('[更新检查] 网络请求失败，可能是跨域限制或网络问题');
-            if (force) showToast('检查更新失败，请检查网络');
-        },
-        ontimeout: function() {
-            if (restoreBtn) restoreBtn();
-            console.warn('[更新检查] 请求超时');
-            if (force) showToast('检查更新超时，请检查网络');
-        }
-    });
+function fallbackCheckFullScript(force, btn, restoreBtn) {
+    if (restoreBtn) restoreBtn();
 }
 
 /**
@@ -580,68 +531,10 @@ function fallbackCheckFullScript(force, btn, restoreBtn, now) {
  * - 无人值守模式下完全跳过
  */
 function checkForUpdate(force = false, btn) {
-    if (getBuildChannel() === 'prtest') {
-        if (force) showToast('临时测试版请通过 PR 中的安装链接获取最新版本');
-        return;
-    }
-    // 无人值守模式：自动检查跳过，手动检查（force）仍然执行
-    if (!force && window.aiGradingState && window.aiGradingState.gradingMode === 'unattended') return;
-
-    if (!force) {
-        const now = Date.now();
-        const lastCheck = GM_getValue('last-update-check', 0);
-        if (now - lastCheck < SCRIPT_CONFIG.UPDATE_CHECK_INTERVAL_MS) {
-            console.log(`[更新检查] 距上次检查不足 24 小时，跳过。`);
-            return;
-        }
-        GM_setValue('last-update-check', now);
-    }
-
-    const now = Date.now();
-    const channelUrls = getChannelUrls();
-    console.log(`[更新检查] 开始检查新版本... [渠道: ${getChannelName()}]`);
-
     if (btn) {
-        btn._origText = btn.textContent;
-        btn.disabled = true;
-        btn.innerHTML = '<span class="upd-spinner"></span> 检查中…';
-        if (!document.getElementById('upd-spinner-style')) {
-            const s = document.createElement('style');
-            s.id = 'upd-spinner-style';
-            s.textContent = '.upd-spinner{display:inline-block;width:12px;height:12px;border:2px solid rgba(0,0,0,0.15);border-top-color:#1a1a1a;border-radius:50%;animation:upd-spin .6s linear infinite;vertical-align:middle;margin-right:4px}@keyframes upd-spin{to{transform:rotate(360deg)}}';
-            document.head.appendChild(s);
-        }
+        btn.disabled = false;
     }
-    const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = btn._origText || '检查更新'; } };
-
-    // 第一级：尝试检查轻量级 manifest.json（~1KB，超时更短）
-    GM_xmlhttpRequest({
-        method: 'GET',
-        url: channelUrls.manifestUrl + '?_t=' + now,
-        timeout: 5000,
-        onload: function(res) {
-            if (res.status >= 200 && res.status < 300) {
-                try {
-                    const manifest = JSON.parse(res.responseText);
-                    if (manifest.version) {
-                        console.log('[更新检查] 成功从 manifest.json 获取版本信息');
-                        handleUpdateResult(manifest.version, manifest.changelog, force, restoreBtn);
-                        return;
-                    }
-                } catch (e) {
-                    console.warn('[更新检查] manifest.json 解析失败:', e.message);
-                }
-            }
-            // 降级：检查完整脚本
-            fallbackCheckFullScript(force, btn, restoreBtn, now);
-        },
-        onerror: function() {
-            console.warn('[更新检查] manifest.json 请求失败，降级检查完整脚本');
-            fallbackCheckFullScript(force, btn, restoreBtn, now);
-        },
-        ontimeout: function() {
-            console.warn('[更新检查] manifest.json 请求超时，降级检查完整脚本');
-            fallbackCheckFullScript(force, btn, restoreBtn, now);
-        }
-    });
+    if (force && typeof showToast === 'function') {
+        showToast('当前为本地离线纯净版，已禁用自动更新');
+    }
 }

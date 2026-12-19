@@ -217,11 +217,10 @@ const BUILD_CONFIGS = [
         ],
         header: {
             name: 'AI-Marker-Suite',
-            namespace: 'https://aimarking.five-plus-one.com/',
-            description: 'AI自动批改助手，支持智学网、数字校本平台、七天网络、好分数、五岳阅卷、阅小二、华翰云、光大阅卷、云阅卷、新教育、鑫考、鑫考(内网)、鑫考校园、鑫考云、启望阅卷、润建、54学霸、九科星、慧阅卷、乐华阅卷、慧学星、粤教翔云、云阅卷(好分数)、科耘、威科姆、C30、AMEQP、海云智评、九五优评、上进教育、南昊、酷鱼、A佳教育、云阅卷(开州)、正确阅卷、精斗云、小帆智能阅卷、睿芽、恒佳、悦卷通、云阅卷(华翰云)、懂你系统、学科网 e卷通、学科网云阅卷、启光优测、诊学网、焦作精准教学、东台智慧测评、浙江省 Z20 联盟、文通云、园丁邦云阅卷、小闲 AI 网上阅卷、丽升阅卷、天喻慧学（含惠州）、优分优学、小乐优阅、爱探究、享尚学、韬普教育云阅卷、百师联盟、爱多分、百分智考试服务、辽宁名校联盟阅卷服务平台、金太阳考试服务云平台、教学质量监测管理系统、云痕大数据、会课阅卷、小步智堂、云教智学、Fuulea 阅卷、从一教育、启鸣达人、浩恒教育云阅卷等平台。识别手写答案、按标准评分，支持双评仲裁、分小题评分与评阅历史导出。',
-            author: '5plus1',
+            namespace: 'local://ai-marker-suite/',
+            description: 'AI自动批改助手（本地自用版），支持智学网、数字校本平台、七天网络、好分数、五岳阅卷、阅小二、华翰云、光大阅卷、云阅卷、新教育、鑫考、鑫考(内网)、鑫考校园、鑫考云、启望阅卷、润建、54学霸、九科星、慧阅卷、乐华阅卷、慧学星、粤教翔云、云阅卷(好分数)、科耘、威科姆、C30、AMEQP、海云智评、九五优评、上进教育、南昊、酷鱼、A佳教育、云阅卷(开州)、正确阅卷、精斗云、小帆智能阅卷、睿芽、恒佳、悦卷通、云阅卷(华翰云)、懂你系统、学科网 e卷通、学科网云阅卷、启光优测、诊学网、焦作精准教学、东台智慧测评、浙江省 Z20 联盟、文通云、园丁邦云阅卷、小闲 AI 网上阅卷、丽升阅卷、天喻慧学（含惠州）、优分优学、小乐优阅、爱探究、享尚学、韬普教育云阅卷、百师联盟、爱多分、百分智考试服务、辽宁名校联盟阅卷服务平台、金太阳考试服务云平台、教学质量监测管理系统、云痕大数据、会课阅卷、小步智堂、云教智学、Fuulea 阅卷、从一教育、启鸣达人、浩恒教育云阅卷等平台。识别手写答案、按标准评分，支持双评仲裁、分小题评分与评阅历史导出。',
+            author: 'Self-Hosted',
             match: [
-                '*://tools.aimarking.five-plus-one.com/',
                 '*://ui.eiduo.com/exam-webapp/*',
                 '*://dcesa.cn/*',
                 '*://www.zhixue.com/*',
@@ -248,8 +247,6 @@ const BUILD_CONFIGS = [
                 '*://www.yjzhixue.com/marking/*',
                 '*://116.204.47.45/edei/awardPointAction!yuejuanjsp.action*',
                 '*://www.xinjiaoyu.com/*',
-                '*://aimarking.five-plus-one.com/*',
-                '*://five-plus-one.github.io/*',
                 '*://54xueba.cn/*',
                 '*://marking.jkxjxw.com/*',
                 '*://web.17yuejuan.cn/*',
@@ -338,12 +335,6 @@ const BUILD_CONFIGS = [
             icon: 'https://www.zhixue.com/favicon.ico',
             grant: ['GM_xmlhttpRequest', 'GM_setValue', 'GM_getValue', 'GM_listValues', 'GM_deleteValue', 'GM_registerMenuCommand', 'GM_openInTab', 'unsafeWindow'],
             connect: [
-                'api.ai.five-plus-one.com',
-                'api-hk.ai.five-plus-one.com',
-                'api-sx.ai.five-plus-one.com',
-                'api-sh.ai.five-plus-one.com',
-                'api.aimarking.five-plus-one.com',
-                'tools.aimarking.five-plus-one.com',
                 'zhixue-sc.oss-cn-hangzhou.aliyuncs.com',
                 'eiduo-online.oss-cn-hangzhou.aliyuncs.com',
                 'esabj.ks3-cn-beijing.ksyuncs.com',
@@ -574,8 +565,6 @@ function generateHeader(config, version) {
     lines.push(`// @version      ${version}`);
     lines.push(`// @description  ${h.description}`);
     lines.push(`// @author       ${h.author || '5plus1'}`);
-    lines.push(`// @downloadURL  ${channelUrl.scriptUrl}`);
-    lines.push(`// @updateURL    ${CHANNEL === 'prtest' ? channelUrl.scriptUrl : channelUrl.manifestUrl.replace('manifest.json', 'ai_marker.user.js')}`);
     for (const m of h.match) lines.push(`// @match        ${m}`);
     if (h.include) {
         for (const i of h.include) lines.push(`// @include      ${i}`);

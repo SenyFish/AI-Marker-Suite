@@ -269,31 +269,17 @@ function createToolsPageUI() {
                 <span class="ai-tools-btn-icon" aria-hidden="true">ℹ️</span>
                 <span class="ai-tools-btn-label">关于</span>
             </div>
-            <div class="ai-tools-btn" id="btn-check-update">
-                <span class="ai-tools-btn-icon" aria-hidden="true">🔄</span>
-                <span class="ai-tools-btn-label">检查更新</span>
-            </div>
         </div>
 
         <div class="ai-tools-status">
             <div class="ai-tools-status-row">
                 <span class="ai-tools-status-label">脚本版本</span>
-                <span class="ai-tools-status-value">v${SCRIPT_CONFIG.VERSION}</span>
+                <span class="ai-tools-status-value">v${SCRIPT_CONFIG.VERSION} (本地自用版)</span>
             </div>
             <div class="ai-tools-status-row">
                 <span class="ai-tools-status-label">脚本状态</span>
                 <span class="ai-tools-status-value success">已安装</span>
             </div>
-            <div class="ai-tools-status-row">
-                <span class="ai-tools-status-label">支持平台</span>
-                <span class="ai-tools-status-value">34 个</span>
-            </div>
-        </div>
-
-        <div class="ai-tools-links">
-            <a href="https://aimarking.five-plus-one.com/" target="_blank" class="ai-tools-link">帮助文档</a>
-            <a href="https://github.com/five-plus-one/AI-Marker-Suite" target="_blank" class="ai-tools-link">GitHub</a>
-            <a href="https://r-l.ink/contact" target="_blank" class="ai-tools-link">联系作者</a>
         </div>
     `;
 
@@ -311,10 +297,6 @@ function createToolsPageUI() {
 
     document.getElementById('btn-open-about').onclick = () => {
         showAboutPanel();
-    };
-
-    document.getElementById('btn-check-update').onclick = () => {
-        checkForUpdate(true);
     };
 
     console.log('✅ [工具页面] UI 初始化完成');
@@ -371,34 +353,7 @@ function showAboutPanel() {
                 <div style="text-align:center;margin-bottom:24px;">
                     <div style="width:64px;height:64px;margin:0 auto 12px;background:linear-gradient(135deg,#1a1a1a 0%,#333 100%);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;color:white;">AI</div>
                     <h2 style="margin:0 0 4px;font-size:18px;font-weight:600;color:#1a1a1a;">AI 批改助手</h2>
-                    <p style="margin:0;font-size:13px;color:#86868b;">版本 ${SCRIPT_CONFIG.VERSION} <span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:500;vertical-align:middle;background:rgba(${getBuildChannel() === 'stable' ? '52,199,89' : getBuildChannel() === 'preview' ? '255,159,10' : '88,86,214'},0.12);color:rgba(${getBuildChannel() === 'stable' ? '52,199,89' : getBuildChannel() === 'preview' ? '255,159,10' : '88,86,214'},0.9);">${getBuildChannelLabel()}</span></p>
-                </div>
-
-                <div style="margin-bottom:20px;">
-                    <div style="font-size:12px;font-weight:600;color:#86868b;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:10px;">帮助与支持</div>
-                    <div style="display:flex;flex-direction:column;gap:8px;">
-                        <a href="https://aimarking.five-plus-one.com/" target="_blank" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(0,0,0,0.02);border:1px solid rgba(0,0,0,0.06);border-radius:8px;color:#1a1a1a;text-decoration:none;font-size:13px;transition:all 0.2s;">
-                            <span style="font-size:16px;width:20px;text-align:center;">📖</span>
-                            <div style="flex:1;">
-                                <div>帮助文档</div>
-                                <div style="font-size:11px;color:#86868b;margin-top:2px;">查看使用教程和常见问题</div>
-                            </div>
-                        </a>
-                        <a href="https://github.com/five-plus-one/AI-Marker-Suite" target="_blank" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(0,0,0,0.02);border:1px solid rgba(0,0,0,0.06);border-radius:8px;color:#1a1a1a;text-decoration:none;font-size:13px;transition:all 0.2s;">
-                            <span style="font-size:16px;width:20px;text-align:center;">💻</span>
-                            <div style="flex:1;">
-                                <div>GitHub 仓库</div>
-                                <div style="font-size:11px;color:#86868b;margin-top:2px;">查看源代码、提交反馈</div>
-                            </div>
-                        </a>
-                        <a href="https://r-l.ink/contact" target="_blank" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(0,0,0,0.02);border:1px solid rgba(0,0,0,0.06);border-radius:8px;color:#1a1a1a;text-decoration:none;font-size:13px;transition:all 0.2s;">
-                            <span style="font-size:16px;width:20px;text-align:center;">📧</span>
-                            <div style="flex:1;">
-                                <div>联系作者</div>
-                                <div style="font-size:11px;color:#86868b;margin-top:2px;">反馈问题、请求适配更多平台</div>
-                            </div>
-                        </a>
-                    </div>
+                    <p style="margin:0;font-size:13px;color:#86868b;">版本 ${SCRIPT_CONFIG.VERSION} (本地自用版)</p>
                 </div>
 
                 <div style="margin-bottom:20px;">
@@ -441,26 +396,6 @@ function showAboutPanel() {
                         <span style="padding:4px 10px;background:rgba(0,0,0,0.04);border-radius:6px;font-size:12px;color:#666;">正确阅卷</span>
                         <span style="padding:4px 10px;background:rgba(0,0,0,0.04);border-radius:6px;font-size:12px;color:#666;">精斗云(大数据精准教学)</span>
                     </div>
-                </div>
-
-                <div style="background:linear-gradient(135deg,#fff9e6 0%,#fff3cc 100%);border:1px solid rgba(255,193,7,0.3);border-radius:12px;padding:16px;margin-bottom:20px;">
-                    <div style="font-size:14px;font-weight:600;color:#1a1a1a;margin-bottom:8px;">☕ 支持作者</div>
-                    <div style="font-size:12px;color:#666;margin-bottom:12px;line-height:1.5;">如果这个工具对您有帮助，欢迎请作者喝杯咖啡！</div>
-                    <div style="display:flex;gap:16px;justify-content:center;">
-                        <div style="text-align:center;">
-                            <img src="https://r-l.ink/paywx1" alt="微信赞赏" style="width:120px;height:120px;border-radius:8px;border:1px solid rgba(0,0,0,0.1);" onerror="this.style.display='none'">
-                            <div style="font-size:11px;color:#666;margin-top:6px;">微信赞赏</div>
-                        </div>
-                        <div style="text-align:center;">
-                            <img src="https://r-l.ink/payzfb1" alt="支付宝赞赏" style="width:120px;height:120px;border-radius:8px;border:1px solid rgba(0,0,0,0.1);" onerror="this.style.display='none'">
-                            <div style="font-size:11px;color:#666;margin-top:6px;">支付宝赞赏</div>
-                        </div>
-                    </div>
-                </div>
-
-                <div style="text-align:center;font-size:11px;color:#aaa;margin-top:16px;">
-                    <div>AI 批改助手 © ${new Date().getFullYear()} Five Plus One</div>
-                    <div style="margin-top:4px;">Made with ❤️ for teachers</div>
                 </div>
             </div>
         </div>

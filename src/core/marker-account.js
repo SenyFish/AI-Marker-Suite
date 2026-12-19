@@ -25,11 +25,7 @@ function markerUUID() {
 }
 
 function markerInstallID() {
-    const saved = GM_getValue(markerInstallKey, '');
-    if (markerInstallPattern.test(saved)) return saved;
-    const id = markerUUID();
-    GM_setValue(markerInstallKey, id);
-    return id;
+    return '';
 }
 
 const MARKER_PRESET_OUT = 'ai-marker-preset-outgoing';
@@ -80,35 +76,7 @@ function openMarkerPresets(send) {
 }
 
 function installMarkerPresetTransfer() {
-    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/') return;
-    window.addEventListener('message', event => {
-        const data = event.data;
-        if (event.source !== window || event.origin !== MARKER_TOOLS_ORIGIN || data?.type !== 'marker-preset-transfer'
-            || typeof data.id !== 'string' || data.id.length > 64 || !location.hash.startsWith('#presets')) return;
-        const reply = { type: 'marker-preset-result', id: data.id, ok: false };
-        try {
-            if (data.action === 'read' && /^[a-f0-9]{32}$/.test(data.nonce) && location.hash === '#presets=local-' + data.nonce) {
-                const saved = GM_getValue(MARKER_PRESET_OUT);
-                if (saved && saved.expires <= Date.now()) GM_deleteValue(MARKER_PRESET_OUT);
-                if (saved?.nonce === data.nonce && saved.expires > Date.now()) {
-                    reply.document = saved.document;
-                    reply.ok = true;
-                    GM_deleteValue(MARKER_PRESET_OUT);
-                }
-            } else if (data.action === 'receive' && data.document?.type === 'ai-marker-preset') {
-                const document = portableMarkerPreset(data.document.name, data.document.preset);
-                const ref = data.source;
-                let source;
-                if (/^[a-f0-9]{32}$/.test(ref?.revision)) {
-                    if (/^[a-f0-9]{32}$/.test(ref.id)) source = { id: ref.id, revision: ref.revision };
-                    else if (markerShareKey(ref.share)) source = { share: markerShareKey(ref.share), revision: ref.revision };
-                }
-                GM_setValue(MARKER_PRESET_IN, { document, source, expires: Date.now() + 600000 });
-                reply.ok = true;
-            }
-        } catch (_) { reply.ok = false; }
-        window.postMessage(reply, MARKER_TOOLS_ORIGIN);
-    });
+    return;
 }
 
 const PRESET_SESSION = 'aimarker-presets-session-v1';
@@ -130,22 +98,8 @@ function markerPresetSession() {
     return /^mps_[0-9a-f]{64}$/.test(auth?.grant) && auth.expires * 1000 > Date.now() ? auth : null;
 }
 
-// Only a recent request from the script can link the signed-in teacher portal.
 async function finishPresetConnection() {
-    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/'
-        || location.hash !== '#presets') return;
-    const request = GM_getValue(PRESET_CONNECT);
-    if (!request || request.expires <= Date.now()) return;
-    try {
-        const response = await fetch(PRESET_ENDPOINT, { method: 'POST', credentials: 'same-origin', redirect: 'error',
-            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'authorize' }) });
-        if (!response.ok) return;
-        const data = await response.json();
-        if (GM_getValue(PRESET_CONNECT)?.nonce !== request.nonce || Date.now() >= request.expires
-            || !/^mps_[a-f0-9]{64}$/.test(data.grant) || !Number.isSafeInteger(data.expires)) return;
-        GM_setValue(PRESET_SESSION, { grant: data.grant, expires: data.expires });
-        GM_deleteValue(PRESET_CONNECT);
-    } catch (_) { /* The grading tab keeps the sign-in action available. */ }
+    return;
 }
 
 async function requestCloudPreset(command) {
@@ -216,43 +170,8 @@ function markerUploadCredential() {
     return typeof account?.uploadToken === 'string' && account.expiresAt * 1000 > Date.now() ? account : null;
 }
 
-function markerServiceRequest(path, body, token, signal, method = 'POST', timeoutMs) {
-    const url = (path === '/v1/portal/connection' || path === '/v1/portal/presets' ? MARKER_TOOLS_ORIGIN : MARKER_SERVICE_ORIGIN) + path;
-    return new Promise((resolve, reject) => {
-        let request;
-        const fail = error => {
-            signal?.removeEventListener('abort', cancel);
-            reject(error);
-        };
-        const cancel = () => {
-            fail(Error('cancelled'));
-            try { request?.abort?.(); } catch (_) { /* The caller is already released. */ }
-        };
-        if (signal?.aborted) return cancel();
-        signal?.addEventListener('abort', cancel, { once: true });
-        try {
-            request = GM_xmlhttpRequest({
-                method, url, anonymous: true, redirect: 'error', timeout: timeoutMs ?? (method === 'GET' ? 3000 : path === '/v1/diagnostics' ? 45000 : 15000),
-                headers: { Accept: 'application/json', 'Content-Type': 'application/json',
-                    ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-                ...(method === 'POST' ? { data: JSON.stringify(body) } : {}),
-                onload(response) {
-                    signal?.removeEventListener('abort', cancel);
-                    try {
-                        if (response.finalUrl && response.finalUrl !== url) throw Error('unexpected_response');
-                        const data = response.status === 204 ? null : JSON.parse(response.responseText);
-                        if (response.status < 200 || response.status >= 300) {
-                            throw Object.assign(Error('service_error'), { status: response.status, code: data?.error });
-                        }
-                        resolve(data);
-                    } catch (error) { fail(error); }
-                },
-                onerror: () => fail(Error('network')),
-                ontimeout: () => fail(Error('network')),
-                onabort: () => fail(Error(signal?.aborted ? 'cancelled' : 'network')),
-            });
-        } catch (error) { fail(error); }
-    });
+function markerServiceRequest() {
+    return Promise.reject(Error('network'));
 }
 
 function markerWalletCredential(providerName) {
@@ -452,122 +371,13 @@ function markerAccountPortalUrl(path = '/wallet') {
 }
 
 function markerAccountControls() {
-    return `<div data-marker-account-controls>
-        <div class="fp-embedded-setting-row">
-            <div class="marker-setting-heading">
-                <strong>五加一账号</strong>
-                <span class="marker-account-linked" data-marker-linked hidden>已连接</span>
-            </div>
-            <div class="fp-embedded-action-choices">
-                <a class="preset-btn marker-balance-link" data-marker-billing hidden href="${markerAccountPortalUrl()}" target="_blank" rel="noopener noreferrer">余额与充值</a>
-                <button type="button" class="preset-btn marker-acct-action" data-marker-login>登录五加一账号</button>
-                <button type="button" class="fp-embedded-text-link" style="display:none;" data-marker-disconnect>解除连接</button>
-                <button type="button" class="fp-embedded-text-link" style="display:none;" data-marker-cancel>取消授权</button>
-            </div>
-        </div>
-        <p class="marker-setting-note" data-marker-status role="status"></p>
-    </div>`;
+    return '';
 }
 
-function bindMarkerAccountControls(container, onChange) {
-    const controls = container.querySelector('[data-marker-account-controls]');
-    const login = controls.querySelector('[data-marker-login]');
-    const disconnect = controls.querySelector('[data-marker-disconnect]');
-    const cancel = controls.querySelector('[data-marker-cancel]');
-    const status = controls.querySelector('[data-marker-status]');
-    const billing = controls.querySelector('[data-marker-billing]');
-    const linked = controls.querySelector('[data-marker-linked]');
-    let profileToken;
-    function refresh(message) {
-        if (typeof message === 'string' && !controls.isConnected) return;
-        const account = markerManagedAccount();
-        const connected = Boolean(account);
-        login.style.display = connected ? 'none' : '';
-        if (disconnect) disconnect.style.display = connected ? '' : 'none';
-        status.textContent = message ?? (controls.dataset.markerAccountControls === 'onboarding' || connected
-            ? '' : '登录后即可开通批改服务。');
-        if (billing) {
-            billing.hidden = !connected;
-            linked.hidden = !connected;
-            const token = markerAccountToken(account);
-            if (profileToken !== token) {
-                profileToken = token;
-                linked.textContent = '已连接';
-                if (markerConnectionToken.test(token)) void readMarkerAccountProfile(account).then(profile => {
-                    if (profile && controls.isConnected && token === markerAccountToken()) {
-                        linked.textContent = profile.displayName || profile.username || '已连接';
-                    }
-                }).catch(() => { if (profileToken === token) profileToken = undefined; });
-            }
-        }
-        onChange?.();
-    }
-    login.onclick = async event => {
-        if (!event.isTrusted) return;
-        login.disabled = true;
-        cancel.style.display = '';
-        status.textContent = '正在打开五加一账号授权页…';
-        try {
-            await connectMarkerAccount({ onWaiting: () => { status.textContent = markerConnectionMessage('pending'); } });
-            refresh();
-        } catch (error) { refresh(markerConnectionMessage(error.code || error.message)); }
-        finally { login.disabled = false; cancel.style.display = 'none'; }
-    };
-    cancel.onclick = () => cancelMarkerConnection();
-    if (billing) billing.onclick = () => { billing.href = markerAccountPortalUrl(); };
-    if (disconnect) {
-        disconnect.onclick = async () => {
-            disconnect.disabled = true;
-            try {
-                const disconnected = await disconnectMarkerAccount();
-                refresh(disconnected ? '已解除本机连接，可随时重新登录。' : '暂未解除账号连接，请稍后重试。');
-            } finally { disconnect.disabled = false; }
-        };
-    }
-    refresh();
-    return refresh;
+function bindMarkerAccountControls() {
+    return () => {};
 }
 
 async function finishMarkerAccount() {
-    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/') return;
-    const match = /^#script-connect=([a-f0-9]{32})(&login-error=1)?$/.exec(location.hash);
-    if (!match) return;
-    const [, id, loginError] = match;
-    const root = document.documentElement;
-    const key = MARKER_CONNECTION_PREFIX + id;
-    const flow = GM_getValue(key, null);
-    if (!flow || flow.expires <= Date.now()) {
-        root.dataset.markerAccount = 'expired';
-        return;
-    }
-    function fail(code) {
-        root.dataset.markerAccount = code;
-        if (GM_getValue(key, null)?.approval === flow.approval) GM_setValue(key, { ...flow, failure: code });
-    }
-    if (loginError) { fail('login_failed'); return; }
-    root.dataset.markerAccount = 'connecting';
-    for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-            if (GM_getValue(key, null)?.approval !== flow.approval || flow.expires <= Date.now()) {
-                root.dataset.markerAccount = 'expired';
-                return;
-            }
-            const response = await fetch(MARKER_TOOLS_ORIGIN + '/v1/portal/connect', {
-                method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-                headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000),
-                body: JSON.stringify({ id, proof: flow.approval }),
-            });
-            const result = await response.json();
-            if (response.ok && result.approved === true) {
-                root.dataset.markerAccount = 'approved';
-                return;
-            }
-            if (response.status !== 429 && response.status < 500) {
-                fail(response.status === 401 ? 'login_failed' : result.error === 'connection_unavailable' ? 'expired' : result.error);
-                return;
-            }
-        } catch (_) { /* 短暂中断可以在相同授权内重试。 */ }
-        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
-    }
-    fail('account_service_unavailable');
+    return;
 }

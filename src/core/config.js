@@ -5,42 +5,32 @@ const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
     VERSION: '1.21.71.0',
 
-    /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
-    MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
+    /** 轻量级更新检查 UL（已禁用） */
+    MANIFEST_URL: '',
 
-    /** 远端原始脚本地址（降级使用 + 立即更新）—— stable 渠道默认值 */
-    UPDATE_CHECK_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/ai_marker.user.js',
+    /** 远端原始脚本地址（已禁用） */
+    UPDATE_CHECK_URL: '',
 
     /** 渠道定义 */
     CHANNELS: {
         stable: {
-            label: '稳定版',
-            manifestUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
-            scriptUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/ai_marker.user.js',
-        },
-        preview: {
-            label: '预览版',
-            manifestUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/preview/manifest.json',
-            scriptUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/preview/ai_marker.user.js',
-        },
-        dev: {
-            label: '开发版',
-            manifestUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/dev/manifest.json',
-            scriptUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/dev/ai_marker.user.js',
+            label: '本地自用版',
+            manifestUrl: '',
+            scriptUrl: '',
         },
     },
 
     /** 更新检查间隔（毫秒），默认 24 小时 */
     UPDATE_CHECK_INTERVAL_MS: 24 * 60 * 60 * 1000,
 
-    /** 默认 AI 端点 */
-    DEFAULT_ENDPOINT: 'https://api.ai.five-plus-one.com/v1/chat/completions',
-    SHANGHAI_ENDPOINT: 'https://api-sh.ai.five-plus-one.com/v1/chat/completions',
-    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v1/api-models.json',
-    API_ROUTING_URL: 'https://api.aimarking.five-plus-one.com/v1/api-endpoints.json',
+    /** 默认 AI 端点（通用 OpenAI 兼容格式） */
+    DEFAULT_ENDPOINT: 'https://api.openai.com/v1/chat/completions',
+    SHANGHAI_ENDPOINT: '',
+    API_MODELS_URL: '',
+    API_ROUTING_URL: '',
 
     /** 默认模型 */
-    DEFAULT_MODEL: 'aimarker-fast',
+    DEFAULT_MODEL: 'gpt-4o-mini',
 
     /**
      * 版本更新日志（用于构建 manifest.json）

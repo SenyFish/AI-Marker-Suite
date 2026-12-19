@@ -813,11 +813,7 @@ window.resetBatchProgress = resetBatchProgress;
 
 // ========== 工具页面模式检测 ==========
 function isToolsPageMode() {
-    const hostname = window.location.hostname;
-    const pathname = window.location.pathname;
-    return (hostname === 'aimarking.five-plus-one.com' ||
-            hostname === 'five-plus-one.github.io') &&
-           pathname.includes('/tools');
+    return false;
 }
 
 async function initToolsPageMode() {
@@ -1105,7 +1101,7 @@ async function runNewTaskOnboardingFlow(currentUrlId) {
     }
 
     if (!GM_getValue(QUESTION_ONBOARDING_DISABLED, false)) {
-        if (!ProviderManager.hasApiKey('5plus1官方')) {
+        if (!ProviderManager.hasAnyConfiguredProvider()) {
             showOnboardingDialog(true, 'first-launch');
             return;
         }
@@ -1271,8 +1267,8 @@ setInterval(async () => {
 function registerMenuCommands() {
     if (typeof GM_registerMenuCommand === 'undefined' || window !== window.top) return;
 
-    GM_registerMenuCommand('🛠️ 工具栏', () => {
-        window.open('https://aimarking.five-plus-one.com/tools', '_blank');
+    GM_registerMenuCommand('⚙️ 批改设置', () => {
+        if (typeof openSettingsPanel === 'function') openSettingsPanel();
     });
 
     GM_registerMenuCommand('📊 历史记录', () => {

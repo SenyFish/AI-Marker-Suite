@@ -276,7 +276,8 @@ function setupDiagnosticUpload(dialog, button) {
     };
 }
 
-function showDiagnosticExport(upload = false) {
+function showDiagnosticExport() {
+    const upload = false;
     if (document.getElementById('ai-diagnostic-export')) return;
     ensureModalStyles();
     const dialog = document.createElement('dialog');
