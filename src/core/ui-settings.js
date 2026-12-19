@@ -2919,7 +2919,7 @@ async function handleNewProvider() {
         return;
     }
     if (ProviderManager.addProvider(name, {
-        endpoint: document.getElementById('api-endpoint').value,
+        endpoint: normalizeChatCompletionsEndpoint(document.getElementById('api-endpoint').value),
         apiKey: document.getElementById('api-key').value,
         models: {}
     }) === false) return;
@@ -3103,14 +3103,6 @@ function bindQuickModelSettings(panel) {
             }
             if (focusKey?.startsWith('workflow:')) [...workflowGroup.children]
                 .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
-            if (choice?.checkingPermission) {
-                body.append(label('正在核对令牌可用的模型…'));
-                continue;
-            }
-            if (!choice?.models.length) {
-                body.append(label(choice?.permission ? '当前令牌没有可用的阅卷模型，请检查密钥权限。' : '编辑工作流后即可选择模型。'));
-                continue;
-            }
             if (reviewing) {
                 const roleGroup = document.createElement('div');
                 roleGroup.className = 'quick-model-roles';
@@ -3126,6 +3118,53 @@ function bindQuickModelSettings(panel) {
                 }
                 body.append(roleGroup);
             }
+            const providerKeys = Object.keys(ProviderManager.data?.providers || {});
+            if (providerKeys.length > 1 && workflow) {
+                const providerGroup = document.createElement('div');
+                providerGroup.className = 'quick-model-roles';
+                providerGroup.setAttribute('role', 'group');
+                providerGroup.setAttribute('aria-label', '选择供应商');
+                for (const pKey of providerKeys) {
+                    const pTab = button(pKey, () => {
+                        if (PresetManager.getCurrentConfig() !== config) { paint(); return; }
+                        const provSel = document.getElementById('ai-provider');
+                        if (provSel && provSel.value !== pKey) {
+                            provSel.value = pKey;
+                            handleProviderChange();
+                        }
+                        if (choice?.original?.provider === pKey) return;
+                        const firstModelId = Object.keys(ProviderManager.getProvider(pKey)?.models || {})[0] || '';
+                        if (!firstModelId) {
+                            showToast(`供应商「${pKey}」暂无模型，请先在下方添加模型`);
+                            paint();
+                            return;
+                        }
+                        const selected = { provider: pKey, model: firstModelId, explicit: true, reasoningEffort: '' };
+                        const update = activeRole === 'primary' ? { model: selected } :
+                            { dualEval: { ...workflow.dualEval, [activeRole]: selected } };
+                        let saved = false;
+                        try { saved = WorkflowManager.updateWorkflow(workflow.name, update); } catch (_) {}
+                        if (!saved) showToast('供应商切换暂未保存，请重试');
+                        else notifyGradingSettingsSaved();
+                        renderWorkflowInfo();
+                    });
+                    pTab.className = 'quick-model-role';
+                    pTab.dataset.quickModelFocus = 'provider:' + pKey;
+                    pTab.setAttribute('aria-pressed', String(choice?.original?.provider === pKey));
+                    providerGroup.append(pTab);
+                }
+                body.append(providerGroup);
+            } else if (choice && !choice.official) {
+                body.append(label(choice.original.provider));
+            }
+            if (choice?.checkingPermission) {
+                body.append(label('正在核对令牌可用的模型…'));
+                continue;
+            }
+            if (!choice?.models.length) {
+                body.append(label(choice?.permission ? '当前令牌没有可用的阅卷模型，请检查密钥权限。' : '当前供应商暂无模型，请在下方添加模型或编辑工作流。'));
+                continue;
+            }
             if (choice.fallback) {
                 const notice = label(choice.permissionFallback ? '当前令牌无权使用原选模型，已切换为可用的推荐模型。' :
                     choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
@@ -3133,7 +3172,6 @@ function bindQuickModelSettings(panel) {
                 notice.setAttribute('role', 'status');
                 body.append(notice);
             }
-            if (!choice.official) body.append(label(choice.original.provider));
             const options = document.createElement('div');
             options.className = 'quick-model-options';
             for (const model of choice.models) {
@@ -3487,8 +3525,8 @@ function showWorkflowEditModal(wf) {
             return;
         }
         const thinkingSelections = [[mainModel, mainReasoning], ...(dualEnabled ? [[secModel, secReasoning], [arbModel, arbReasoning]] : [])];
-        if (thinkingSelections.some(([model, reasoning]) => reasoning.value.trim() === 'disabled' && !/^ling(?:-|$)/i.test(model.value))) {
-            showToast('关闭长思考选项目前仅支持 Ling 模型，请调整思考参数');
+        if (thinkingSelections.some(([model, reasoning]) => reasoning.value.trim() === 'disabled' && !/^(?:ling|kimi|deepseek)(?:-|$)/i.test(model.value))) {
+            showToast('关闭长思考选项目前仅支持 Kimi / DeepSeek / Ling 模型，请调整思考参数');
             return;
         }
         const threshold = Number(document.getElementById('wf-edit-threshold').value);
@@ -3614,7 +3652,10 @@ function saveAISettings(event) {
     // 保存供应商配置（仅保存当前编辑的供应商，不设置"活跃"供应商）
     const provider = ProviderManager.getProvider(providerName);
     if (provider) {
-        provider.endpoint = document.getElementById('api-endpoint').value.trim();
+        const endpointInput = document.getElementById('api-endpoint');
+        const normalizedEndpoint = normalizeChatCompletionsEndpoint(endpointInput.value);
+        endpointInput.value = normalizedEndpoint;
+        provider.endpoint = normalizedEndpoint;
         provider.apiKey = document.getElementById('api-key').value;
         if (ProviderManager.save() === false) return;
     }
@@ -3953,15 +3994,24 @@ function showOnboardingDialog(forceShow, mode) {
     }
 
     function renderApiStep() {
+        const presets = [
+            { name: 'DeepSeek', endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash' },
+            { name: 'Kimi', endpoint: 'https://api.moonshot.cn/v1/chat/completions', model: 'kimi-k3' },
+            { name: 'OpenAI兼容', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
+        ];
+        const presetButtons = presets.map(p =>
+            `<button type="button" class="preset-btn ob-provider-preset" data-name="${p.name}" data-endpoint="${p.endpoint}" data-model="${p.model}" style="${obProviderName === p.name ? 'border-color:#0f172a;background:#0f172a;color:#fff;' : ''}">${p.name}</button>`
+        ).join('');
         return `
-            <p class="ai-onboarding-intro" style="margin-bottom:14px;">请填写任意支持视觉（图片输入）的 OpenAI 兼容接口信息，密钥仅保存在本地浏览器。</p>
+            <p class="ai-onboarding-intro" style="margin-bottom:10px;">选择预设接口或填写任意支持视觉（图片输入）的 OpenAI 兼容接口，密钥仅保存在本地浏览器。</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">${presetButtons}</div>
             <div class="form-group">
                 <label for="ob-provider-name">供应商名称</label>
-                <input class="ai-modal-input" type="text" id="ob-provider-name" value="${escapeSettingsHtml(obProviderName)}" placeholder="如 OpenAI兼容、DeepSeek、阿里云百炼">
+                <input class="ai-modal-input" type="text" id="ob-provider-name" value="${escapeSettingsHtml(obProviderName)}" placeholder="如 DeepSeek、Kimi、OpenAI兼容">
             </div>
             <div class="form-group">
-                <label for="ob-endpoint">服务网关 URL</label>
-                <input class="ai-modal-input" type="text" id="ob-endpoint" value="${escapeSettingsHtml(obEndpoint)}" placeholder="https://api.openai.com/v1/chat/completions">
+                <label for="ob-endpoint">服务网关 URL（支持填根域名自动补全）</label>
+                <input class="ai-modal-input" type="text" id="ob-endpoint" value="${escapeSettingsHtml(obEndpoint)}" placeholder="https://api.deepseek.com/chat/completions">
             </div>
             <div class="form-group">
                 <label for="ob-apikey">API 密钥</label>
@@ -3969,7 +4019,7 @@ function showOnboardingDialog(forceShow, mode) {
             </div>
             <div class="form-group">
                 <label for="ob-model">默认模型 ID</label>
-                <input class="ai-modal-input" type="text" id="ob-model" value="${escapeSettingsHtml(obModelId)}" placeholder="如 gpt-4o-mini、qwen-vl-max">
+                <input class="ai-modal-input" type="text" id="ob-model" value="${escapeSettingsHtml(obModelId)}" placeholder="如 deepseek-flash、kimi-k3、kimi-k3.1-pro">
             </div>
             <div id="ob-status" role="status" style="font-size:12px;padding:8px 12px;border-radius:6px;margin-top:8px;display:none;"></div>
         `;
@@ -4113,6 +4163,17 @@ function showOnboardingDialog(forceShow, mode) {
         const s = getStepInfo();
 
         if (s.apiStep) {
+            overlay.querySelectorAll('.ob-provider-preset').forEach(btn => {
+                btn.onclick = () => {
+                    obProviderName = btn.dataset.name;
+                    const savedProv = ProviderManager.getProvider(obProviderName);
+                    obEndpoint = savedProv?.endpoint || btn.dataset.endpoint;
+                    obApiKey = savedProv?.apiKey || '';
+                    obModelId = Object.keys(savedProv?.models || {})[0] || btn.dataset.model;
+                    render();
+                    overlay.querySelector('#ob-apikey')?.focus();
+                };
+            });
             const next = overlay.querySelector('#ob-next');
             const skip = overlay.querySelector('#ob-skip');
             if (skip) skip.onclick = event => {
@@ -4121,7 +4182,7 @@ function showOnboardingDialog(forceShow, mode) {
             };
             next.onclick = () => {
                 const pName = overlay.querySelector('#ob-provider-name')?.value?.trim();
-                const endpoint = overlay.querySelector('#ob-endpoint')?.value?.trim();
+                const endpoint = normalizeChatCompletionsEndpoint(overlay.querySelector('#ob-endpoint')?.value?.trim());
                 const key = overlay.querySelector('#ob-apikey')?.value?.trim();
                 const modelId = overlay.querySelector('#ob-model')?.value?.trim();
                 if (!pName || ['__proto__', 'constructor', 'prototype'].includes(pName)) { showStatus('请输入有效的供应商名称', 'error'); return; }

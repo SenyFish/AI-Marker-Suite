@@ -1,3 +1,36 @@
+function normalizeChatCompletionsEndpoint(rawUrl) {
+    const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!trimmed) return '';
+    try {
+        const u = new URL(trimmed);
+        if (!/^https?:$/i.test(u.protocol)) return trimmed;
+        const cleanPath = u.pathname.replace(/\/+$/, '');
+        if (!cleanPath) {
+            if (u.hostname === 'api.deepseek.com') {
+                u.pathname = '/chat/completions';
+            } else {
+                u.pathname = '/v1/chat/completions';
+            }
+            return u.href;
+        }
+        if (/\/v\d+$/i.test(cleanPath) || /\/compatible-mode\/v\d+$/i.test(cleanPath) || /\/api\/v\d+$/i.test(cleanPath)) {
+            u.pathname = cleanPath + '/chat/completions';
+            return u.href;
+        }
+        return trimmed;
+    } catch (_) {
+        return trimmed;
+    }
+}
+
+function detectBase64ImageMime(base64Data) {
+    if (typeof base64Data !== 'string') return 'image/png';
+    if (base64Data.startsWith('/9j/')) return 'image/jpeg';
+    if (base64Data.startsWith('UklGR')) return 'image/webp';
+    if (base64Data.startsWith('R0lGOD')) return 'image/gif';
+    return 'image/png';
+}
+
 function isTrustedOfficialEndpoint(endpoint) {
     if (typeof endpoint !== 'string') return false;
     if (endpoint === 'https://api.ai.five-plus-one.com/regional/shaoxing/v1/chat/completions') return true;
@@ -384,6 +417,47 @@ const ProviderManager = {
         }
         if (Object.keys(this.data.providers).length === 0) {
             this.data.providers = JSON.parse(JSON.stringify(defaults.providers));
+            this.data._seededDeepSeekKimiV1 = true;
+            changed = true;
+        }
+        // 自动修正已有供应商未填写 /chat/completions 路径的根域名 URL（防止 HTTP 404）
+        for (const p of Object.values(this.data.providers)) {
+            if (p && typeof p.endpoint === 'string' && p.endpoint.trim()) {
+                const normalized = normalizeChatCompletionsEndpoint(p.endpoint);
+                if (normalized !== p.endpoint) {
+                    p.endpoint = normalized;
+                    changed = true;
+                }
+            }
+        }
+        // 为老配置一次性补充 DeepSeek 与 Kimi 预设供应商（若此前把 DeepSeek Key 填在 OpenAI兼容 中则自动同步过来）
+        if (!this.data._seededDeepSeekKimiV1) {
+            for (const presetKey of ['DeepSeek', 'Kimi']) {
+                if (!this.data.providers[presetKey] && defaults.providers[presetKey]) {
+                    const cloned = JSON.parse(JSON.stringify(defaults.providers[presetKey]));
+                    if (presetKey === 'DeepSeek') {
+                        const existingDs = Object.values(this.data.providers).find(
+                            p => typeof p?.endpoint === 'string' && p.endpoint.includes('api.deepseek.com') && p.apiKey?.trim()
+                        );
+                        if (existingDs) cloned.apiKey = existingDs.apiKey;
+                    } else if (presetKey === 'Kimi') {
+                        const existingKimi = Object.values(this.data.providers).find(
+                            p => typeof p?.endpoint === 'string' && /api\.moonshot\.(?:cn|ai)/.test(p.endpoint) && p.apiKey?.trim()
+                        );
+                        if (existingKimi) cloned.apiKey = existingKimi.apiKey;
+                    }
+                    this.data.providers[presetKey] = cloned;
+                }
+            }
+            // 将 DeepSeek、Kimi 排在供应商下拉列表最前面
+            const ordered = {};
+            for (const k of ['DeepSeek', 'Kimi', ...Object.keys(this.data.providers)]) {
+                if (this.data.providers[k] && !Object.prototype.hasOwnProperty.call(ordered, k)) {
+                    ordered[k] = this.data.providers[k];
+                }
+            }
+            this.data.providers = ordered;
+            this.data._seededDeepSeekKimiV1 = true;
             changed = true;
         }
         if (!this.data.providers[this.data.activeProvider]) {
@@ -400,6 +474,22 @@ const ProviderManager = {
     _getDefault() {
         return {
             providers: {
+                "DeepSeek": {
+                    endpoint: "https://api.deepseek.com/chat/completions",
+                    apiKey: "",
+                    models: {
+                        "deepseek-flash": { label: "DeepSeek Flash", tags: ["视觉", "推荐"] }
+                    }
+                },
+                "Kimi": {
+                    endpoint: "https://api.moonshot.cn/v1/chat/completions",
+                    apiKey: "",
+                    models: {
+                        "kimi-k3": { label: "Kimi K3", tags: ["视觉", "轻量"] },
+                        "kimi-k3.1-pro": { label: "Kimi K3.1 Pro", tags: ["视觉", "专业"] },
+                        "kimi-k2.5": { label: "Kimi K2.5", tags: ["视觉"] }
+                    }
+                },
                 "OpenAI兼容": {
                     endpoint: "https://api.openai.com/v1/chat/completions",
                     apiKey: "",
@@ -409,8 +499,9 @@ const ProviderManager = {
                     }
                 }
             },
-            activeProvider: "OpenAI兼容",
-            activeModel: "gpt-4o-mini"
+            activeProvider: "DeepSeek",
+            activeModel: "deepseek-flash",
+            _seededDeepSeekKimiV1: true
         };
     },
     _migrateFromV1(oldData) {
@@ -661,9 +752,9 @@ const WorkflowManager = {
         for (const [name, wf] of Object.entries(defaults.workflows)) {
             if (!this.data.workflows[name]) { this.data.workflows[name] = wf; changed = true; }
         }
-        const fallbackProvider = providerMap['OpenAI兼容'] ? 'OpenAI兼容' : (Object.keys(providerMap)[0] || 'OpenAI兼容');
+        const fallbackProvider = providerMap['DeepSeek'] ? 'DeepSeek' : (providerMap['OpenAI兼容'] ? 'OpenAI兼容' : (Object.keys(providerMap)[0] || 'DeepSeek'));
         const fallbackModels = Object.keys(providerMap[fallbackProvider]?.models || {});
-        const fallbackFastModel = fallbackModels[0] || 'gpt-4o-mini';
+        const fallbackFastModel = fallbackModels[0] || 'deepseek-flash';
         const fallbackProModel = fallbackModels[1] || fallbackFastModel;
         for (const [name, wf] of Object.entries(this.data.workflows)) {
             for (const [idx, model] of [wf.model, wf.dualEval?.secondary, wf.dualEval?.arbitration].entries()) {
@@ -734,25 +825,25 @@ const WorkflowManager = {
                 "快速批改(推荐)": {
                     id: "fast",
                     description: "单个模型快速评分，适合大多数日常题型",
-                    model: { provider: "OpenAI兼容", model: "gpt-4o-mini", reasoningEffort: "" },
+                    model: { provider: "DeepSeek", model: "deepseek-flash", reasoningEffort: "" },
                     dualEval: null,
                     isBuiltin: true
                 },
                 "普通批改": {
                     id: "normal",
                     description: "使用高精度单模型评分",
-                    model: { provider: "OpenAI兼容", model: "gpt-4o", reasoningEffort: "" },
+                    model: { provider: "Kimi", model: "kimi-k3.1-pro", reasoningEffort: "" },
                     dualEval: null,
                     isBuiltin: true
                 },
                 "双评模式(高精度)": {
                     id: "dual",
-                    description: "双模型独立评分，分差超阈值自动仲裁",
-                    model: { provider: "OpenAI兼容", model: "gpt-4o-mini", reasoningEffort: "" },
+                    description: "双模型独立评分（DeepSeek + Kimi），分差超阈值自动仲裁",
+                    model: { provider: "DeepSeek", model: "deepseek-flash", reasoningEffort: "" },
                     dualEval: {
                         enabled: true,
-                        secondary: { provider: "OpenAI兼容", model: "gpt-4o-mini", reasoningEffort: "" },
-                        arbitration: { provider: "OpenAI兼容", model: "gpt-4o", reasoningEffort: "" },
+                        secondary: { provider: "Kimi", model: "kimi-k3", reasoningEffort: "" },
+                        arbitration: { provider: "Kimi", model: "kimi-k3.1-pro", reasoningEffort: "" },
                         threshold: 2,
                         mergeMode: "round"
                     },
@@ -1083,7 +1174,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             if (config.gradingRequest || references.length > 0) messageContent.push({ type: 'text', text: index < references.length
                 ? '以下图片是教师提供的参考资料（题目、参考答案或评分标准），不属于学生作答，不能据此认定学生写出了答案。'
                 : '以下图片是本次待批改的学生答卷。只评分学生实际写出的内容；答卷上的印刷题干与预印图形不属于学生作答。' });
-            messageContent.push({ type: "image_url", image_url: { url: `data:image/png;base64,${base64Data}` } });
+            messageContent.push({ type: "image_url", image_url: { url: `data:${detectBase64ImageMime(base64Data)};base64,${base64Data}` } });
         });
 
         const requestBody = {
@@ -1096,7 +1187,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
 
         // 如果配置了思考链深度，添加 reasoning_effort 参数
         if (config.reasoningEffort === 'disabled') {
-            if (!/^ling(?:-|$)/i.test(config.model || '')) return reject(new Error('关闭长思考选项目前仅支持 Ling 模型'));
+            if (!/^(?:ling|kimi|deepseek)(?:-|$)/i.test(config.model || '')) return reject(new Error('关闭长思考选项目前仅支持 Kimi / DeepSeek / Ling 模型'));
             requestBody.thinking = { type: 'disabled' };
         } else if (config.reasoningEffort) {
             requestBody.reasoning_effort = config.reasoningEffort;
@@ -1188,9 +1279,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         if (config.officialApiLine || config.officialAccountId || isTrustedOfficialEndpoint(config.endpoint)) {
             return reject(new Error('当前离线纯净版已禁用五加一官方接口，请在 AI 设置中选择自定义第三方服务商'));
         }
+        const targetEndpoint = normalizeChatCompletionsEndpoint(config.endpoint);
         const request = GM_xmlhttpRequest({
             method: 'POST',
-            url: config.endpoint,
+            url: targetEndpoint,
             ...(config.officialApiLine || config.officialAccountId ? { redirect: 'error' } : {}),
             ...(config.officialAccountId ? { anonymous: true } : {}),
             headers: {

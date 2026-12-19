@@ -23,14 +23,14 @@ const SCRIPT_CONFIG = {
     /** 更新检查间隔（毫秒），默认 24 小时 */
     UPDATE_CHECK_INTERVAL_MS: 24 * 60 * 60 * 1000,
 
-    /** 默认 AI 端点（通用 OpenAI 兼容格式） */
-    DEFAULT_ENDPOINT: 'https://api.openai.com/v1/chat/completions',
+    /** 默认 AI 端点（DeepSeek 官方对话接口） */
+    DEFAULT_ENDPOINT: 'https://api.deepseek.com/chat/completions',
     SHANGHAI_ENDPOINT: '',
     API_MODELS_URL: '',
     API_ROUTING_URL: '',
 
     /** 默认模型 */
-    DEFAULT_MODEL: 'gpt-4o-mini',
+    DEFAULT_MODEL: 'deepseek-flash',
 
     /**
      * 版本更新日志（用于构建 manifest.json）

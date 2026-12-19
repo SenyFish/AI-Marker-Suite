@@ -335,6 +335,9 @@ const BUILD_CONFIGS = [
             icon: 'https://www.zhixue.com/favicon.ico',
             grant: ['GM_xmlhttpRequest', 'GM_setValue', 'GM_getValue', 'GM_listValues', 'GM_deleteValue', 'GM_registerMenuCommand', 'GM_openInTab', 'unsafeWindow'],
             connect: [
+                'api.deepseek.com',
+                'api.moonshot.cn',
+                'api.moonshot.ai',
                 'zhixue-sc.oss-cn-hangzhou.aliyuncs.com',
                 'eiduo-online.oss-cn-hangzhou.aliyuncs.com',
                 'esabj.ks3-cn-beijing.ksyuncs.com',
