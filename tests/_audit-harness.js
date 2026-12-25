@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const ROOT = path.resolve(__dirname, '..');
-const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const read = p => p === 'src/core/ai-engine.js' ? require('./_engine.cjs') : fs.readFileSync(path.join(ROOT, p), 'utf8');
 const results = [];
 const quiet = { log() {}, warn() {}, error() {} };
 const settle = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };

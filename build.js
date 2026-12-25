@@ -43,10 +43,8 @@ const VENDOR_LIBS = [
     { name: 'katex',  path: path.join(NODE_MODULES_DIR, 'katex/dist/katex.min.js') },
 ];
 
-// KaTeX CSS（注入为 <style> 标签，字体 URL 改为 CDN 绝对路径）
-const KATEX_CSS_PATH = path.join(NODE_MODULES_DIR, 'katex/dist/katex.min.css');
-const KATEX_VERSION = JSON.parse(fs.readFileSync(path.join(NODE_MODULES_DIR, 'katex/package.json'), 'utf8')).version;
-const KATEX_FONTS_CDN = `https://cdn.jsdelivr.net/npm/katex@${KATEX_VERSION}/dist/fonts/`;
+// 将 KaTeX 的 CSS 和 WOFF2 字体一起打入脚本与导出的评阅记录。
+const { inlineKatexCSS } = require('./scripts/katex-css.cjs');
 
 // 核心模块加载顺序（顺序很重要：被依赖的模块先加载）
 const CORE_MODULES = [
@@ -55,6 +53,7 @@ const CORE_MODULES = [
     'runtime.js',
     'marking-paper.js',
     'multi-paper-review.js',
+    '../offline/restore.js',
     'preset.js',
     'score.js',           // ScoreCalculator (需在 prompt.js 之前)
     'ui-toast.js',
@@ -62,9 +61,8 @@ const CORE_MODULES = [
     'ui-stream.js',
     'ui-button.js',
     'ui-multi-paper-review.js',
-    'marker-account.js',
-    'telemetry.js',
-    'ai-engine.js',      // ProviderManager + callAI (需在 ui-settings 之前)
+    'ai-engine.js',
+    '../offline/providers.js',
     'prompt.js',          // buildPrompt + parse 函数 (需在 ui-settings 之前)
     'ui-markdown.js',     // Markdown 渲染器 + 全屏编辑器 (需在 ui-settings 之前)
     'ui-settings.js',
@@ -77,8 +75,6 @@ const CORE_MODULES = [
     'homework-analysis.js',
     'history.js',
     'diagnostic-export.js',
-    'ui-tools.js',  // 工具页面UI（/tools）
-    'updater.js',
     'main.js',
 ];
 
@@ -154,6 +150,7 @@ const BUILD_CONFIGS = [
             'adapters/keewing/selectors.js',
             'adapters/keewing/adapter.js',
             'adapters/qiguang/adapter.js',
+            'adapters/zhenxue/adapter.js',
             'adapters/jzsmartedu/adapter.js',
             'adapters/z20esu/adapter.js',
             'adapters/wentongyun/adapter.js',
@@ -214,6 +211,7 @@ const BUILD_CONFIGS = [
             'adapters/xiangshangxue/adapter.js',
             'adapters/qimingdaren/adapter.js',
             'adapters/jsedutech/adapter.js',
+            'adapters/ai2k12/adapter.js',
         ],
         header: {
             name: 'AI-Marker-Suite',
@@ -256,6 +254,7 @@ const BUILD_CONFIGS = [
                 '*://haofenshuyize.com/*',
                 '*://kaoshi.keewing.com/*',
                 '*://*/OraOnlineCheck/OraCheck/Review*',
+                '*://*.51zhenxue.com/startReviewPaper*',
                 '*://jzjx.jzsmartedu.cn/dnpc/*',
                 '*://z20esu.com/exam/teacher/index.jsp*',
                 '*://*.z20esu.com/exam/teacher/index.jsp*',
@@ -301,6 +300,9 @@ const BUILD_CONFIGS = [
                 '*://jxp.jkxjxw.com/*',
                 '*://xbzy.schcur.com/*',
                 '*://znjxtec.zhixinhuixue.com/*',
+                '*://zsytec.zhixinhuixue.com/*',
+                '*://zsyteqxk.zhixinhuixue.com/*',
+                '*://znjxteqxk.zhixinhuixue.com/*',
                 '*://exam.wxy100.com/*',
                 '*://*.xfkj.cc/*',
                 '*://xfkj.cc/*',
@@ -328,16 +330,22 @@ const BUILD_CONFIGS = [
                 '*://xycp.xkw.com/static-v2/exam/index.html*',
                 '*://ks.qimingdaren.com/*',
                 '*://www.jsedutech.com/*',
+                '*://www.hheduc.com/*',
+                '*://qm.ai2k12.com/*',
             ],
             include: [
                 '/^https?:\/\/\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+\\//',  // IP:端口 部署（光大阅卷等）
             ],
-            icon: 'https://www.zhixue.com/favicon.ico',
-            grant: ['GM_xmlhttpRequest', 'GM_setValue', 'GM_getValue', 'GM_listValues', 'GM_deleteValue', 'GM_registerMenuCommand', 'GM_openInTab', 'unsafeWindow'],
+            grant: ['GM_xmlhttpRequest', 'GM_setValue', 'GM_getValue', 'GM_listValues', 'GM_deleteValue',
+                'GM_registerMenuCommand', 'unsafeWindow'],
             connect: [
                 'api.deepseek.com',
                 'api.moonshot.cn',
                 'api.moonshot.ai',
+                'api.openai.com',
+                'self',
+                'localhost',
+                '127.0.0.1',
                 'zhixue-sc.oss-cn-hangzhou.aliyuncs.com',
                 'eiduo-online.oss-cn-hangzhou.aliyuncs.com',
                 'esabj.ks3-cn-beijing.ksyuncs.com',
@@ -346,7 +354,6 @@ const BUILD_CONFIGS = [
                 'bucket1-1315484122.cos.ap-shanghai.myqcloud.com',
                 'yjimage.oss-cn-hangzhou.aliyuncs.com',
                 'static.7net.cc',
-                'raw.githubusercontent.com',
                 'yj-oss.yunxiao.com',
                 'obs-yyj-sd.obs.cn-north-4.myhuaweicloud.com',
                 'rescenter-1301246127.cos.ap-guangzhou.myqcloud.com',
@@ -357,6 +364,7 @@ const BUILD_CONFIGS = [
                 'resource.xinjiaoyu.com',
                 'fxb-resource.obs.cn-north-4.myhuaweicloud.com',
                 'cdnm.zhixinhuixue.net',
+                'cdn1.zhixinhuixue.net',
                 'guangxi-1308783540.cos.ap-guangzhou.myqcloud.com',
                 'rjedu.runjian.com',
                 'jty-scancard.obs.cn-north-4.myhuaweicloud.com',
@@ -388,6 +396,7 @@ const BUILD_CONFIGS = [
                 'imgal.kaow.cn',
                 'tx-metacut.oss-cn-hangzhou.aliyuncs.com',
                 'ynhhjy.oss-accelerate.aliyuncs.com',
+                'm.ai2k12.com',
                 '*',
             ],
             runAt: 'document-start',
@@ -432,26 +441,6 @@ function computeVersion(baseVersion) {
     return `${baseVersion}-${CHANNEL}.${buildNum}`;
 }
 
-// ========== 渠道 URL 配置 ==========
-const CHANNEL_URLS = {
-    prtest: {
-        manifestUrl: `https://auto-update.aimarking.five-plus-one.com/ota/dev/prtest/${PR_NUMBER}.manifest.json`,
-        scriptUrl: `https://auto-update.aimarking.five-plus-one.com/ota/dev/prtest/${PR_NUMBER}.user.js`,
-    },
-    stable: {
-        manifestUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
-        scriptUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/ai_marker.user.js',
-    },
-    preview: {
-        manifestUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/preview/manifest.json',
-        scriptUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/preview/ai_marker.user.js',
-    },
-    dev: {
-        manifestUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/dev/manifest.json',
-        scriptUrl: 'https://auto-update.aimarking.five-plus-one.com/ota/dev/ai_marker.user.js',
-    },
-};
-
 // ========== 从 src/core/config.js 提取 CHANGELOG ==========
 function extractChangelog() {
     const configPath = path.join(CORE_DIR, 'config.js');
@@ -487,12 +476,10 @@ function extractChangelogDates() {
 function generateManifest(version) {
     const changelog = extractChangelog();
     const changelogDates = extractChangelogDates();
-    const channelUrl = CHANNEL_URLS[CHANNEL] || CHANNEL_URLS.stable;
     const manifest = {
         version: version,
         channel: CHANNEL,
         releaseDate: new Date().toISOString().slice(0, 10),
-        downloadUrl: channelUrl.scriptUrl,
         changelog: changelog,
         changelogDates: changelogDates,
     };
@@ -517,7 +504,7 @@ function readModule(filePath, moduleName) {
 /**
  * 读取外部库源码并生成内联代码。
  * - marked.js / katex.js 直接内联（它们会注册为全局变量）
- * - katex.css 转为运行时注入的 <style> 标签（字体 URL 替换为 CDN 绝对路径）
+ * - 导出历史与界面共用一份内联的 KaTeX CSS。
  */
 function buildVendorCode() {
     let code = '\n// ========== [Vendor Libraries] ==========\n';
@@ -533,48 +520,40 @@ function buildVendorCode() {
         console.log(`  📚 vendor/${lib.name}.js (${sizeKB} KB)`);
     }
 
-    // KaTeX CSS → 注入为 <style> 标签
-    if (fs.existsSync(KATEX_CSS_PATH)) {
-        let css = fs.readFileSync(KATEX_CSS_PATH, 'utf8');
-        // 将相对路径 fonts/ 替换为 CDN 绝对路径
-        css = css.replace(/url\(fonts\//g, `url(${KATEX_FONTS_CDN}`);
-        // 转义反引号和 $ 符号，防止破坏模板字符串
-        css = css.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
-        code += `
-// --- vendor: katex CSS injection ---
+    const css = inlineKatexCSS();
+    code += '\nconst KATEX_INLINE_CSS = ' + JSON.stringify(css) + ';\n' + `
 (function() {
-    var __katexCSS = \`${css}\`;
-    var style = document.createElement('style');
+    const style = document.createElement('style');
     style.setAttribute('data-vendor', 'katex');
-    style.textContent = __katexCSS;
+    style.textContent = KATEX_INLINE_CSS;
     (document.head || document.documentElement).appendChild(style);
 })();
 `;
-        const cssSizeKB = (Buffer.byteLength(css, 'utf8') / 1024).toFixed(1);
-        console.log(`  📚 vendor/katex.css (${cssSizeKB} KB, 字体从 CDN 加载)`);
-    }
+    console.log('  📚 KaTeX 样式和本地字体', Buffer.byteLength(css), 'bytes');
 
     return code;
 }
 
 function generateHeader(config, version) {
     const h = config.header;
-    const channelUrl = CHANNEL_URLS[CHANNEL] || CHANNEL_URLS.stable;
     const lines = ['// ==UserScript=='];
     // prtest 与主脚本同 name+namespace：Tampermonkey 以 name+namespace 组合识别脚本身份，
     // 统一后 PR 临时测试版安装时替换正式版，避免两个脚本双开（#144）
     lines.push(`// @name         ${h.name}`);
-    lines.push(`// @namespace    ${h.namespace || 'https://aimarking.five-plus-one.com/'}`);
+    lines.push(`// @namespace    ${h.namespace}`);
     lines.push(`// @version      ${version}`);
     lines.push(`// @description  ${h.description}`);
-    lines.push(`// @author       ${h.author || '5plus1'}`);
+    lines.push(`// @author       ${h.author}`);
     for (const m of h.match) lines.push(`// @match        ${m}`);
     if (h.include) {
         for (const i of h.include) lines.push(`// @include      ${i}`);
     }
-    if (h.icon) lines.push(`// @icon         ${h.icon}`);
+    lines.push('// @downloadURL  none');
     for (const g of h.grant) lines.push(`// @grant        ${g}`);
-    for (const c of h.connect) lines.push(`// @connect      ${c}`);
+    // 与上游保留相同的列表尾部，新增平台域名可三方合并。离线版只声明具体权限。
+    for (const host of h.connect) {
+        if (host !== '*') lines.push('// @connect      ' + host);
+    }
     if (h.runAt) lines.push(`// @run-at       ${h.runAt}`);
     lines.push('// ==/UserScript==');
     return lines.join('\n') + '\n';
@@ -603,12 +582,8 @@ async function build() {
         if (buildConfig.adapterModules) {
             for (const mod of buildConfig.adapterModules) {
                 const filePath = path.join(SRC_DIR, mod);
-                if (fs.existsSync(filePath)) {
-                    modulesContent += readModule(filePath, mod);
-                    console.log(`  ✅ ${mod}`);
-                } else {
-                    console.log(`  ⏭️  ${mod} (跳过，文件不存在)`);
-                }
+                modulesContent += readModule(filePath, mod);
+                console.log(`  ✅ ${mod}`);
             }
         }
 
@@ -616,7 +591,8 @@ async function build() {
         for (const mod of CORE_MODULES) {
             const filePath = path.join(CORE_DIR, mod);
             try {
-                let content = readModule(filePath, `core/${mod}`);
+                const moduleName = path.relative(SRC_DIR, filePath).split(path.sep).join('/');
+                let content = readModule(filePath, moduleName);
                 // 构建时注入渠道和完整版本号到 config.js 的 SCRIPT_CONFIG 对象中
                 if (mod === 'config.js') {
                     // 将 VERSION 替换为带后缀的完整版本号（如 1.21.6.100-dev.231）
@@ -632,7 +608,7 @@ async function build() {
                     );
                 }
                 modulesContent += content;
-                console.log(`  ✅ core/${mod}`);
+                console.log(`  ✅ ${moduleName}`);
             } catch (e) {
                 console.error(`  ❌ ${e.message}`);
                 process.exit(1);
@@ -716,7 +692,7 @@ ${modulesContent}
         }
     }
 
-    // 生成 manifest.json（轻量级更新检查文件）
+    // 随本地产物一起生成版本和变更记录。
     generateManifest(VERSION);
 
     console.log(`\n✅ 全部构建完成！\n`);

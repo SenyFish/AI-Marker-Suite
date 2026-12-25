@@ -9,11 +9,11 @@ const path = require('path');
 const vm = require('vm');
 
 function load(file, exports, store, opts = {}) {
-    let src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', file), 'utf8');
+    let src = file === 'ai-engine.js' ? require('./_engine.cjs') : fs.readFileSync(path.join(__dirname, '..', 'src', 'core', file), 'utf8');
     if (opts.historyBudget) src = src.replace('40 * 1024 * 1024', String(opts.historyBudget));
     const quiet = { log: () => {}, warn: () => {}, error: () => {} };
     const sandbox = {
-        console: quiet, window: opts.window || {}, document: null, TextEncoder, showToast: opts.showToast,
+        console: quiet, URL, window: opts.window || {}, document: null, TextEncoder, showToast: opts.showToast,
         SCRIPT_CONFIG: { DEFAULT_ENDPOINT: 'x', DEFAULT_MODEL: 'y', VERSION: '0' },
         GM_getValue: (k, d) => {
             if (opts.getThrows) throw new Error('storage read failed');
@@ -274,7 +274,7 @@ test('历史图片迁移失败保留 base64（不得删除，#293 审计实锤�
 });
 
 test('updater 恢复只补缺失键，不覆写现存配置', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'updater.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'offline', 'restore.js'), 'utf8');
     const m = src.match(/function restoreConfigIfMissing\([^)]*\) \{[\s\S]*?\n\}/);
     assert.ok(m, 'restoreConfigIfMissing 未找到');
     const store = {

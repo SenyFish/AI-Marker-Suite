@@ -83,7 +83,8 @@ function diagnosticRecords(records, start, end, presetNames) {
     return records.filter(record => Number.isFinite(record?.timestamp) && record.timestamp >= start && record.timestamp <= end)
         .sort((a, b) => a.timestamp - b.timestamp)
         .map(record => ({
-            ...diagnosticFields(record, ['timestamp', 'aiScore', 'finalScore', 'isCorrected', 'diligenceBonus', 'durationMs', 'pacingDelayMs']),
+            ...diagnosticFields(record, ['timestamp', 'aiScore', 'originalScore', 'finalScore', 'isCorrected', 'diligenceBonus', 'durationMs', 'pacingDelayMs']),
+            scoringSnapshot: record.scoringSnapshot ? diagnosticScoring(record.scoringSnapshot) : undefined,
             preset: presetNames.indexOf(record.presetName) + 1 || undefined,
             status: diagnosticChoice(record.status, ['submitted', 'marked', 'pending']),
             reviewStatus: diagnosticChoice(record.reviewStatus, ['pending', 'reviewed']),
@@ -99,29 +100,114 @@ function diagnosticHistory() {
     catch (_) { return { history: HistoryManager.records, historyFromStorage: false }; }
 }
 
-async function exportDiagnosticPackage(start, end) {
-    const logs = DiagnosticLog.read(start, end);
+// 只沿同一次批改的明确关联补齐旧日志，避免按时间猜测答卷归属。
+function diagnosticSource(start, end) {
     const { history, historyFromStorage } = diagnosticHistory();
-    const records = history.filter(record => Number.isFinite(record?.timestamp) && record.timestamp >= start && record.timestamp <= end)
+    const records = history.filter(row => Number.isFinite(row?.timestamp) && row.timestamp >= start && row.timestamp <= end)
         .sort((a, b) => a.timestamp - b.timestamp);
-    const secrets = diagnosticSecrets();
-    const configurationDetails = diagnosticSnapshot({
-        presets: PresetManager.data, providers: ProviderManager.data, workflows: WorkflowManager.data,
-        runtime: window.aiGradingState,
-    }, { secrets, omitImageData: true });
-    const files = {
-        '导出说明.json': null,
-        '运行日志.json': logs.entries,
-        ...(logs.gradingEvents.length ? { '批改过程.json': logs.gradingEvents } : {}),
-        '阅卷记录.json': null,
-        '配置摘要.json': null,
-        '配置详情.json': configurationDetails,
+    const logs = DiagnosticLog.read(start, end);
+    const traces = new Map();
+    const scope = row => ({
+        task: row.taskIdentifier || row.details?.taskId || '',
+        preset: row.presetName || row.details?.preset || '',
+        label: row.questionLabel || row.details?.questionLabel || ''
+    });
+    for (const entry of logs.entries) {
+        const id = entry.details?.gradingId;
+        if (id && (entry.details.taskId || entry.details.preset)) traces.set(id, scope(entry));
+    }
+    function identify(row) {
+        const own = scope(row);
+        return own.task || own.preset ? own : traces.get(row.details?.gradingId) || own;
+    }
+    return { records, logs, historyFromStorage, identify };
+}
+
+function diagnosticSelection(source, filters = {}) {
+    const { records, logs, identify, historyFromStorage } = source;
+    const { task, preset } = filters;
+    const scoped = !!(task || preset);
+    const names = new Set(preset ? [preset] : []);
+    let unknown = 0, unknownEvents = 0;
+    function matches(row, log = false) {
+        const info = identify(row);
+        if ((task && info.task && task !== info.task) || (preset && info.preset && preset !== info.preset)) return false;
+        if ((task && !info.task) || (preset && !info.preset)) {
+            if (log === 'event') unknownEvents++;
+            else if (log) unknown++;
+            return false;
+        }
+        if (info.preset) names.add(info.preset);
+        return true;
+    }
+    const selected = scoped ? records.filter(row => matches(row)) : records;
+    const entries = scoped ? logs.entries.filter(row => matches(row, true)) : logs.entries;
+    const gradingEvents = scoped ? logs.gradingEvents.filter(row => matches(row, 'event')) : logs.gradingEvents;
+    const coverage = (key, rows) => ({ ...logs.coverage?.[key], firstAt: rows[0]?.at ?? null, lastAt: rows.at(-1)?.at ?? null });
+    return {
+        records: selected, historyFromStorage, names, scoped, unknown, unknownEvents,
+        logs: { ...logs, entries, gradingEvents, coverage: {
+            console: coverage('console', entries), grading: coverage('grading', gradingEvents)
+        } }
     };
+}
+
+function diagnosticSettings(selection) {
+    let presets = PresetManager.data, providers = ProviderManager.data, workflows = WorkflowManager.data;
+    let runtime = window.aiGradingState;
+    if (selection.scoped) {
+        const list = Object.fromEntries(Object.entries(presets.list || {}).filter(([name]) => selection.names.has(name)));
+        const configs = Object.values(list);
+        const ids = new Set(configs.map(config => config.workflowId).filter(Boolean));
+        const used = Object.entries(workflows.workflows || {}).filter(([, flow]) => ids.has(flow.id));
+        const names = new Set(configs.map(config => config.provider));
+        for (const [, flow] of used) {
+            for (const model of [flow.model, flow.dualEval?.secondary, flow.dualEval?.arbitration]) {
+                if (model?.provider) names.add(model.provider);
+            }
+        }
+        presets = { active: selection.names.has(presets.active) ? presets.active : undefined, list };
+        providers = { providers: Object.fromEntries(Object.entries(providers.providers || {}).filter(([name]) => names.has(name))) };
+        workflows = { workflows: Object.fromEntries(used) };
+        runtime = {};
+    }
+    const summary = diagnosticConfiguration(presets, providers, workflows, ProviderManager._getDefault().providers, runtime);
+    // 同一方案可能已移用于其他题目。限定范围时使用逐卷快照，避免附带现行答案与评分标准。
+    const details = selection.scoped ? {
+        presets: { active: presets.active, list: Object.fromEntries(Object.entries(presets.list).map(([name, item]) =>
+            [name, { scoring: diagnosticScoring(item.scoring), gradingMode: item.gradingMode }])) }
+    } : { presets, providers, workflows, runtime };
+    return { summary, details, presetNames: Object.keys(presets.list || {}) };
+}
+
+async function exportDiagnosticPackage(start, end, filters = {}, source = diagnosticSource(start, end)) {
+    const selection = diagnosticSelection(source, filters);
+    const { logs, records, historyFromStorage } = selection;
+    const secrets = diagnosticSecrets();
+    const include = filters.include || { logs: true, records: true, images: true, configuration: true };
+    const files = { '导出说明.json': null };
+    if (include.configuration) {
+        const { summary, details } = diagnosticSettings(selection);
+        files['配置摘要.json'] = summary;
+        files['配置详情.json'] = diagnosticSnapshot(details, { secrets, omitImageData: true });
+    }
+    if (include.records) files['阅卷记录.json'] = null;
+    if (include.logs) {
+        files['运行日志.json'] = logs.entries;
+        if (logs.gradingEvents.length) files['批改过程.json'] = logs.gradingEvents;
+    }
+    if (include.logs && (!include.records || !include.configuration || !include.images)) {
+        // 可选内容关闭时，日志只保留事件摘要，排除请求正文、配置副本和图片地址。
+        files['运行日志.json'] = logs.entries.map(({ at, level, source, sourceMessage, platform, version, errorType, httpStatus }) =>
+            ({ at, level, source, message: sourceMessage || '运行日志', platform, version, errorType, httpStatus }));
+        if (logs.gradingEvents.length) files['批改过程.json'] = logs.gradingEvents.map(({ at, event, platform, version, run }) =>
+            ({ at, event, platform, version, run }));
+    }
     const imageEntryLimit = ZipWriter.maxEntries - Object.keys(files).length;
     const entries = [], recordImages = [];
     const imageBudget = 64 * 1024 * 1024;
     let imageBytes = 0, imageCount = 0, imagesLimited = false;
-    for (const [index, record] of records.entries()) {
+    for (const [index, record] of (include.records && include.images ? records : []).entries()) {
         const imageFiles = [];
         try {
             const base64s = record.imageBase64s?.length ? record.imageBase64s : record.id ? await ImageStore.get(record.id) : null;
@@ -143,11 +229,11 @@ async function exportDiagnosticPackage(start, end) {
         } catch (_) { /* 图片可能存放在另一平台域名。 */ }
         recordImages.push(imageFiles);
     }
-    const recordDetails = records.map(({ imageBase64s, homework, ...record }, index) => {
-        return diagnosticSnapshot({ ...record, imageFiles: recordImages[index] }, { secrets, omitImageData: true });
+    const recordDetails = (include.records ? records : []).map(({ imageBase64s, homework, ...record }, index) => {
+        if (!include.images) delete record.imageUrls;
+        if (!include.configuration) { delete record.configurationSnapshot; delete record.scoringSnapshot; }
+        return diagnosticSnapshot({ ...record, imageFiles: recordImages[index] || [] }, { secrets, omitImageData: true });
     });
-    const configuration = diagnosticConfiguration(PresetManager.data, ProviderManager.data, WorkflowManager.data,
-        ProviderManager._getDefault().providers, window.aiGradingState);
     const metadata = {
         formatVersion: 3,
         scriptVersion: SCRIPT_CONFIG.VERSION,
@@ -163,10 +249,12 @@ async function exportDiagnosticPackage(start, end) {
             devicePixelRatio: window.devicePixelRatio, online: navigator.onLine,
         },
         platform: window.__AI_MARKER_ADAPTER__?.id,
-        logCount: logs.entries.length,
-        gradingEventCount: logs.gradingEvents.length,
-        logCoverage: logs.coverage,
-        recordCount: records.length,
+        logCount: include.logs ? logs.entries.length : 0,
+        gradingEventCount: include.logs ? logs.gradingEvents.length : 0,
+        logCoverage: include.logs ? logs.coverage : undefined,
+        filter: diagnosticSnapshot({ task: filters.task, preset: filters.preset, include }, { secrets }),
+        unassignedLogCount: include.logs ? selection.unknown + selection.unknownEvents : 0,
+        recordCount: recordDetails.length,
         imageCount,
         imagesLimited,
         logRetentionDays: logs.retentionDays,
@@ -174,8 +262,7 @@ async function exportDiagnosticPackage(start, end) {
         historyFromStorage,
     };
     files['导出说明.json'] = metadata;
-    files['阅卷记录.json'] = recordDetails;
-    files['配置摘要.json'] = configuration;
+    if (include.records) files['阅卷记录.json'] = recordDetails;
     for (const [name, value] of Object.entries(files)) {
         entries.push({ name, data: ZipWriter._utf8(JSON.stringify(value, null, 2)) });
     }
@@ -187,97 +274,107 @@ function diagnosticDateInput(timestamp) {
     return new Date(timestamp - date.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 19);
 }
 
-function diagnosticUploadText(value, maxBytes) {
-    if (typeof value !== 'string') return '';
-    const { read } = new TextEncoder().encodeInto(value, new Uint8Array(maxBytes));
-    return value.slice(0, read);
+function diagnosticQuestionTitle(task, label) {
+    const suffix = /(?:^|[_:])(?:第)?(\d{1,3}(?:[（(][\d,，、~～-]+[）)])?)题?$/.exec(task);
+    const text = String(label || '').trim();
+    if (suffix) return '第 ' + suffix[1] + ' 题';
+    if (/^\d{1,3}$/.test(text)) return '第 ' + text + ' 题';
+    return text && !/https?:|[a-z0-9]{15,}/i.test(text) ? text.slice(0, 48) : '阅卷任务';
 }
 
-function setupDiagnosticUpload(dialog, button) {
-    const form = dialog.querySelector('form');
-    const status = form.querySelector('[data-export-status]');
-    const description = form.elements.namedItem('description');
-    let confirmed = false, pending, authorization;
-    button.addEventListener('click', event => { confirmed = event.isTrusted; });
-    form.addEventListener('input', () => { pending = null; });
-    dialog.addEventListener('close', () => {
-        if (authorization && authorization === markerConnection) cancelMarkerConnection();
-    }, { once: true });
-    return async (start, end) => {
-        if (!confirmed || button.disabled) return;
-        confirmed = false;
-        if (end - start > 7 * 86400000) {
-            status.textContent = '请选择七天以内的时间范围。';
+function diagnosticPicker(form) {
+    const field = name => form.elements.namedItem(name);
+    const taskField = field('task'), presetField = field('preset');
+    const preview = form.querySelector('[data-export-preview]');
+    let source, range, current = '';
+    try { current = window.__AI_MARKER_ADAPTER__ ? readGradingTaskIdentifier() : ''; } catch (_) {}
+    const read = select => select.selectedOptions[0]?.diagnosticValue || '';
+    function options(select, title, choices) {
+        const selected = read(select);
+        if (selected && !choices.has(selected)) choices.set(selected, select.selectedOptions[0].textContent);
+        select.replaceChildren(new Option(title, ''));
+        for (const [key, label] of choices) {
+            const option = new Option(label, String(select.options.length));
+            option.diagnosticValue = key;
+            select.add(option);
+            if (selected === key) option.selected = true;
+        }
+    }
+    function refresh() {
+        const start = Date.parse(field('start').value), end = Date.parse(field('end').value) + 999;
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) {
+            preview.textContent = '';
             return;
         }
-        button.disabled = true;
-        let account;
-        try {
-            account = markerUploadCredential();
-            if (!account) {
-                if (markerConnection) throw Error('pending');
-                button.textContent = '等待授权…';
-                status.textContent = '请在新标签页登录五加一账号。授权完成后，再确认上传。';
-                const connection = connectMarkerAccount({ expectedAccountId: markerManagedAccount()?.accountId });
-                authorization = markerConnection;
-                await connection;
-                status.textContent = '已连接五加一账号，请确认上传。';
-                return;
+        const key = start + ':' + end;
+        if (range !== key) {
+            source = diagnosticSource(start, end);
+            range = key;
+            const tasks = new Map(), presets = new Map();
+            if (current) tasks.set(current, '当前题目');
+            const latest = new Map();
+            for (const row of [...source.records, ...source.logs.entries, ...source.logs.gradingEvents]) {
+                const { task, preset, label } = source.identify(row);
+                if (preset) presets.set(preset, preset);
+                if (!task) continue;
+                const prev = latest.get(task);
+                latest.set(task, { label: label || prev?.label, at: Math.max(prev?.at || 0, row.timestamp || row.at) });
             }
-            if (!pending || pending.accountId !== account.accountId) {
-                const logs = DiagnosticLog.read(start, end).entries.map(({ at, level, source, sourceMessage, platform, version, errorType, httpStatus }) =>
-                    ({ at, level, source: diagnosticUploadText(source, 160), message: diagnosticUploadText(sourceMessage || '运行日志', 720),
-                        platform, version, errorType, httpStatus }));
-                const { history } = diagnosticHistory();
-                const records = diagnosticRecords(history, start, end, Object.keys(PresetManager.data?.list || {}));
-                const configuration = diagnosticConfiguration(PresetManager.data, ProviderManager.data, WorkflowManager.data,
-                    ProviderManager._getDefault().providers, window.aiGradingState);
-                const report = {
-                    id: markerRandomHex(16), version: SCRIPT_CONFIG.VERSION, platform: window.__AI_MARKER_ADAPTER__?.id,
-                    browser: /(?:Edg|Chrome|Firefox|Version)\/[\d.]+/.exec(navigator.userAgent)?.[0],
-                    description: description.value.trim(), logs,
-                    start: new Date(start).toISOString(), end: new Date(end).toISOString(),
-                    records, configuration,
-                };
-                if (logs.length > 32000 || records.length > 50000 ||
-                    new TextEncoder().encode(JSON.stringify(report)).length > 16 * 1024 * 1024) {
-                    status.textContent = '这段时间的诊断资料较多，请缩短时间范围再上传。';
-                    return;
-                }
-                pending = { accountId: account.accountId, report };
+            const titles = new Map();
+            for (const [task, info] of [...latest].sort((a, b) => b[1].at - a[1].at)) {
+                const time = diagnosticDateInput(info.at).slice(5, 16).replace('T', ' ');
+                const title = diagnosticQuestionTitle(task, info.label);
+                const name = title + ' · ' + time;
+                const ordinal = (titles.get(name) || 0) + 1;
+                titles.set(name, ordinal);
+                tasks.set(task, (task === current ? '当前题目 · ' : '') + name + (ordinal > 1 ? '（' + ordinal + '）' : ''));
             }
-            status.textContent = '正在上传诊断包…';
-            const report = pending.report;
-            const result = await markerServiceRequest('/v1/diagnostics', report, account.uploadToken);
-            const code = result?.code;
-            if (!/^[a-f0-9]{40}$/.test(code || '') || result.receipt !== report.id ||
-                result.url !== MARKER_TOOLS_ORIGIN + '/#diagnostic=' + code) throw Error('receipt');
-            const link = dialog.querySelector('[data-report-link]');
-            link.href = result.url;
-            link.hidden = false;
-            status.textContent = '诊断包已上传。问题编号 ' + code;
-            button.style.display = 'none';
-            for (const field of [form.elements.namedItem('start'), form.elements.namedItem('end'), description]) field.disabled = true;
-            form.querySelector('.ai-modal-btn-cancel').textContent = '完成';
-        } catch (error) {
-            if (error.status === 401 && account) {
-                const current = markerManagedAccount();
-                if (current?.uploadToken === account.uploadToken) {
-                    try { GM_setValue(MARKER_ACCOUNT_KEY, { ...current, uploadToken: '', expiresAt: 0 }); }
-                    catch (_) { /* 当前凭证仍会按服务器时效拒绝。 */ }
-                }
-                status.textContent = '上传授权已过期，请重新授权后再试。';
-            } else if (error.status === 413) {
-                status.textContent = '这段时间的诊断资料较多，请缩短时间范围再上传。';
-            } else {
-                status.textContent = account ? '上传暂未完成，请稍后重试。' : markerConnectionMessage(error.code || error.message);
-            }
-        } finally { authorization = null; button.disabled = false; button.textContent = '确认上传'; }
-    };
+            for (const name of Object.keys(PresetManager.data.list || {})) presets.set(name, name);
+            options(taskField, '全部题目', tasks);
+            options(presetField, '全部方案', presets);
+        }
+        const filters = { task: read(taskField), preset: read(presetField) };
+        const include = {};
+        field('images').disabled = !field('records').checked;
+        for (const name of ['records', 'logs', 'configuration', 'images']) {
+            include[name] = field(name).checked && !field(name).disabled;
+        }
+        filters.include = include;
+        const selection = diagnosticSelection(source, filters);
+        const { records, logs, scoped, names } = selection;
+        const unknown = selection.unknown + selection.unknownEvents;
+        const count = include.records ? records.length : 0;
+        const logCount = include.logs ? logs.entries.length + logs.gradingEvents.length : 0;
+        const hasSettings = include.configuration &&
+            (!scoped || [...names].some(name => Object.hasOwn(PresetManager.data.list || {}, name)));
+        let error = '';
+        if (!include.logs && !include.records && !include.configuration) error = '请至少选择一项导出内容。';
+        else if (!count && !logCount && !(hasSettings && (!filters.task || records.length || logs.entries.length || logs.gradingEvents.length))) {
+            error = '没有匹配的记录，请调整时间、题目或方案。';
+        }
+        preview.textContent = error || [include.records && count + ' 条阅卷记录', include.logs && logCount + ' 条日志'].filter(Boolean).join('，');
+        if (!error && !include.logs && !include.records) preview.textContent = '仅导出所选范围的评分配置。';
+        if (include.logs && unknown) preview.textContent += ' 另有 ' + unknown + ' 条日志无法确认归属，已略过。';
+        if (!error && include.logs && (!include.records || !include.configuration || !include.images)) {
+            preview.textContent += ' 将仅保留日志摘要。';
+        }
+        return { source, filters, error };
+    }
+    form.addEventListener('input', event => {
+        const name = event.target.name;
+        if (name === 'range' && field('range').value !== 'custom') {
+            const now = Date.now();
+            field('start').value = diagnosticDateInput(field('range').value === 'today'
+                ? new Date(now).setHours(0, 0, 0, 0) : now - DIAGNOSTIC_DEFAULT_RANGE);
+            field('end').value = diagnosticDateInput(now);
+        } else if (name === 'start' || name === 'end') field('range').value = 'custom';
+        refresh();
+    });
+    refresh();
+    return refresh;
 }
 
 function showDiagnosticExport() {
-    const upload = false;
     if (document.getElementById('ai-diagnostic-export')) return;
     ensureModalStyles();
     const dialog = document.createElement('dialog');
@@ -287,22 +384,39 @@ function showDiagnosticExport() {
     dialog.style.cssText = 'padding:0;min-width:0;width:min(92vw,460px);max-height:90vh;overflow:auto;';
     dialog.innerHTML = `
         <form>
-            <div class="ai-modal-header" id="ai-diagnostic-title">${upload ? '上传诊断包' : '导出诊断包'}</div>
+            <div class="ai-modal-header" id="ai-diagnostic-title">导出诊断包</div>
             <div class="ai-modal-body">
-                <p>${upload ? '将运行日志摘要、阅卷结果和配置摘要发送给支持人员。' : '导出运行日志、批改过程、配置、阅卷内容和可读取的答卷图片，供问题排查。'}</p>
-                <p>默认最近 2 小时，按此设备的时间选择。</p>
-                <label style="display:block;">开始时间
+                <p>导出运行日志、批改过程、配置、阅卷内容和可读取的答卷图片，供问题排查。</p>
+                <label>时间范围
+                    <select class="ai-modal-input" name="range" style="min-height:44px;">
+                        <option value="recent">最近 2 小时</option><option value="today">今天</option><option value="custom">自定义</option>
+                    </select>
+                </label>
+                <label style="display:block;margin-top:12px;">开始时间
                     <input class="ai-modal-input" name="start" type="datetime-local" step="1" style="min-height:44px;" required autofocus>
                 </label>
                 <label style="display:block;margin-top:12px;">结束时间
                     <input class="ai-modal-input" name="end" type="datetime-local" step="1" style="min-height:44px;" required>
                 </label>
-                ${upload ? '<label style="display:block;margin-top:12px;">问题说明（选填）<textarea class="ai-modal-input" name="description" rows="3" maxlength="900"></textarea></label><a data-report-link hidden target="_blank" rel="noopener noreferrer">查看诊断报告</a>' : ''}
+                <label style="display:block;margin-top:12px;">阅卷题目
+                    <select class="ai-modal-input" name="task" style="min-height:44px;"></select>
+                </label>
+                <label style="display:block;margin-top:12px;">评分方案
+                    <select class="ai-modal-input" name="preset" style="min-height:44px;"></select>
+                </label>
+                <fieldset style="border:0;padding:0;margin:12px 0 0;min-width:0;">
+                    <legend>导出内容</legend>
+                    <div style="display:flex;flex-wrap:wrap;gap:0 16px;">
+                    ${[['logs','运行日志和批改过程'],['records','阅卷记录'],['images','答卷图片'],['configuration','评分配置']].map(([name,label]) =>
+                        `<label style="display:flex;align-items:center;min-height:44px;gap:6px;"><input type="checkbox" name="${name}" checked>${label}</label>`).join('')}
+                    </div>
+                </fieldset>
+                <p data-export-preview aria-live="polite"></p>
                 <p data-export-status role="status" style="margin-bottom:0;"></p>
             </div>
             <div class="ai-modal-footer">
                 <button type="button" class="ai-modal-btn-cancel" style="min-height:44px;">取消</button>
-                <button type="submit" class="ai-modal-btn-confirm" style="min-height:44px;">${upload ? '确认上传' : '下载 ZIP'}</button>
+                <button type="submit" class="ai-modal-btn-confirm" style="min-height:44px;">下载 ZIP</button>
             </div>
         </form>
     `;
@@ -313,8 +427,8 @@ function showDiagnosticExport() {
     const now = Date.now();
     startField.value = diagnosticDateInput(now - DIAGNOSTIC_DEFAULT_RANGE);
     endField.value = diagnosticDateInput(now);
-    const uploadButton = form.querySelector('[type=submit]');
-    const submitUpload = upload ? setupDiagnosticUpload(dialog, uploadButton) : null;
+    const downloadButton = form.querySelector('[type=submit]');
+    const refresh = diagnosticPicker(form);
     form.addEventListener('input', () => { status.textContent = ''; });
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -324,20 +438,24 @@ function showDiagnosticExport() {
             endField.focus();
             return;
         }
-        if (submitUpload) { void submitUpload(start, end); return; }
-        if (uploadButton.disabled) return;
-        uploadButton.disabled = true;
+        if (downloadButton.disabled) return;
+        const { source, filters, error } = refresh();
+        if (error) { status.textContent = error; return; }
+        const editable = [...form.querySelectorAll('input, select, textarea')].filter(input => !input.disabled);
+        editable.forEach(input => { input.disabled = true; });
+        downloadButton.disabled = true;
         try {
-            const { archive, metadata } = await exportDiagnosticPackage(start, end);
+            const { archive, metadata } = await exportDiagnosticPackage(start, end, filters, source);
             if (!dialog.open) return;
             HistoryManager._download(archive, 'AI批改助手诊断包_' + HistoryManager._fileTimestamp() + '.zip', 'application/zip');
             dialog.close();
-            showToast(`诊断包已下载（${metadata.logCount} 条日志，${metadata.recordCount} 条阅卷记录）`);
+            showToast(`诊断包已下载（${metadata.logCount + metadata.gradingEventCount} 条日志，${metadata.recordCount} 条阅卷记录）`);
         } catch (error) {
             console.error('[诊断导出] 下载失败:', error);
             status.textContent = '下载暂未完成，请重试。';
         } finally {
-            uploadButton.disabled = false;
+            editable.forEach(input => { input.disabled = false; });
+            downloadButton.disabled = false;
         }
     });
     dialog.querySelector('.ai-modal-btn-cancel').onclick = () => dialog.close();

@@ -5,10 +5,6 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('src/core/ai-engine.js', 'utf8');
-const officialEndpointCheck = source.slice(0, source.indexOf('const builtInOfficialEndpoints'));
-// 切片从废图闸开始（callAIOnce 依赖 filterUsableImagesForAI，工单①）——
-// 切片加载器对源码结构的耦合点：新增被调函数时必须同步扩展起点
-const transport = source.slice(source.indexOf('function probeImageDimensions('), source.indexOf('// ========== 双评引擎 =========='));
 const config = { endpoint: 'https://example.test/chat/completions', apiKey: 'test', model: 'vision' };
 const event = (choice, usage) => `data: ${JSON.stringify({ choices: [choice], usage })}\n\n`;
 
@@ -26,10 +22,9 @@ function setup(responses, cfg) {
     const context = {
         console: { log() {}, warn() {}, error() {} },
         URL, TextEncoder, clearTimeout, document: {}, DIAGNOSTIC_SCRIPT_VERSION: 'test',
-        isOfficialModelProvider: () => false,
         showInsufficientBalanceDialog: official => rechargeDialogs.push(official),
         window: { location: { hostname: 'grading.example' }, aiGradingState: { abortController: new AbortController() } },
-        setTimeout: callback => callback(),
+        setTimeout: (callback, ms) => ms === 120000 ? setTimeout(callback, ms).unref() : callback(),
         GM_xmlhttpRequest(options) {
             requests.push(JSON.parse(options.data));
             const response = responses.shift();
@@ -62,7 +57,7 @@ function setup(responses, cfg) {
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src/core/runtime.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync('src/core/diagnostic-log.js', 'utf8'), context);
-    vm.runInContext(officialEndpointCheck + transport, context);
+    vm.runInContext(source, context);
     return {
         call: () => context.callAI('题目', ['image'], cfg || config, (text) => updates.push(text)),
         requests,
@@ -73,43 +68,25 @@ function setup(responses, cfg) {
     };
 }
 
-test('线路测试接受 20 秒后返回的正常响应，并在 30 秒后结束挂起的请求', async t => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-    let request, aborts = 0;
-    const context = vm.createContext({
-        SCRIPT_CONFIG: { DEFAULT_ENDPOINT: config.endpoint, DEFAULT_MODEL: config.model },
-        setTimeout, clearTimeout,
-        GM_xmlhttpRequest(options) {
-            request = options;
-            return { abort() { aborts++; options.onabort(); } };
-        },
-    });
-    vm.runInContext(source, context);
-
-    const slow = context.checkOfficialApiConnection(config.endpoint, config.apiKey, undefined, 30_000);
-    assert.equal(request.timeout, 30_000);
-    t.mock.timers.tick(20_000);
-    request.onload({ status: 200, responseText: '{"choices":[{"message":{"content":"收到"}}]}' });
-    assert.equal(await slow, 'connected');
-    assert.equal(aborts, 0);
-
-    const stalled = context.checkOfficialApiConnection(config.endpoint, config.apiKey, undefined, 30_000);
-    t.mock.timers.tick(30_000);
-    assert.equal(await stalled, 'timeout');
-    assert.equal(aborts, 1);
+test('已停用的服务在提交请求前报错，不携带密钥尝试旧线路', async () => {
+    for (const host of ['api.ai.five-plus-one.com', 'api-hk.ai.five-plus-one.com.', 'tools.aimarking.five-plus-one.com']) {
+        const e = setup([], { ...config, endpoint: 'https://' + host + '/v1/chat/completions' });
+        await assert.rejects(e.call(), /服务已停用/);
+        assert.equal(e.requests.length, 0);
+    }
 });
 
 test('请求失败保留 HTTP 状态、供应商和模型，过滤上游敏感信息', async () => {
     for (const [status, reason] of [[404, '接口不存在或模型未找到'], [502, '网关错误'], [503, '网关错误'],
         [504, '网关错误'], [500, '服务端错误'], [401, '连接已失效'], [403, '服务拒绝访问'], [429, '请求过于频繁']]) {
         const e = setup([{ status, body: '{"error":{"message":"hidden-upstream-secret"}}' }], {
-            ...config, provider: 'official', model: 'qwen3.8-flash', retryPolicy: { maxRetries: 0 }
+            ...config, provider: '自定义', model: 'qwen3.8-flash', retryPolicy: { maxRetries: 0 }
         });
         await assert.rejects(e.call(), error => {
             assert.equal(error.status, status);
-            assert.equal(error.provider, '5plus1API');
+            assert.equal(error.provider, '自定义');
             assert.equal(error.model, 'qwen3.8-flash');
-            assert.equal(error.modelTarget, '5plus1API/qwen3.8-flash');
+            assert.equal(error.modelTarget, '自定义/qwen3.8-flash');
             const display = e.context.gradingFailureMessage(error);
             assert.ok(display.includes(reason));
             assert.ok(display.includes('HTTP ' + status));
@@ -181,14 +158,14 @@ test('Ling 关闭长思考发送 thinking.disabled 并保留输出上限', async
     assert.equal(requests[0].max_tokens, 2048);
 });
 
-test('非 Ling 模型不发送 Ling 思考参数，错误选择在请求前拒绝', async () => {
+test('其他模型不发送服务商专用思考参数，错误选择在请求前拒绝', async () => {
     const body = event({ delta: { content: '得分：8' }, finish_reason: 'stop' });
     const ordinary = setup([{ body }], { ...config, reasoningEffort: 'minimal' });
     await ordinary.call();
     assert.equal(ordinary.requests[0].reasoning_effort, 'minimal');
     assert.equal(Object.hasOwn(ordinary.requests[0], 'thinking'), false);
     const invalid = setup([], { ...config, reasoningEffort: 'disabled' });
-    await assert.rejects(invalid.call(), /仅支持 Ling/);
+    await assert.rejects(invalid.call(), /仅支持 Kimi \/ DeepSeek \/ Ling/);
     assert.equal(invalid.requests.length, 0);
 });
 
@@ -237,44 +214,23 @@ test('接口默认额度截断时不使用部分评分或重复请求', async ()
     assert.equal(requests.length, 1);
 });
 
-test('官方快速批改超时重试后按 4096、8192、16384 提额，并消耗总重试次数', async () => {
-    const truncated = event({ delta: { content: '得分：1' }, finish_reason: 'length' }, { completion_tokens: 4096 });
-    const exhaustedByReasoning = event({ delta: { reasoning_content: '核对' }, finish_reason: 'length' }, {
-        completion_tokens: 8192, completion_tokens_details: { reasoning_tokens: 8192 },
+for (const model of ['kimi-k3', 'deepseek-flash']) {
+    test(model + ' 可关闭思考，截断后只移除本地上限，不发送其他供应商专用额度', async () => {
+        const e = setup([
+            { body: event({ delta: { content: '部分评分' }, finish_reason: 'length' }) },
+            { body: event({ delta: { content: '得分：6' }, finish_reason: 'stop' }) }
+        ], { ...config, model, reasoningEffort: 'disabled', maxOutputTokens: 4096 });
+        assert.equal(await e.call(), '得分：6');
+        assert.equal(e.requests.length, 2);
+        assert.equal(e.requests[0].max_tokens, 4096);
+        assert.equal(e.requests[1].max_tokens, undefined);
+        for (const body of e.requests) {
+            assert.equal(body.model, model);
+            assert.deepEqual(body.thinking, { type: 'disabled' });
+            assert.equal(body.max_completion_tokens, undefined);
+        }
     });
-    const full = event({ delta: { content: '得分：8' }, finish_reason: 'stop' }, { completion_tokens: 9200 });
-    const requestBudget = { remaining: 4 };
-    const { call, requests, diagnostics } = setup([
-        { kind: 'timeout' }, { body: truncated }, { body: exhaustedByReasoning }, { body: full },
-    ], {
-        ...config, endpoint: 'https://api.ai.five-plus-one.com/v1/chat/completions', model: 'aimarker-fast', outputLimitEnabled: false,
-        requestBudget, retryPolicy: { maxRetries: 3 },
-    });
-    assert.equal(await call(), '得分：8');
-    assert.equal(requests.length, 4);
-    assert.equal(requestBudget.remaining, 0);
-    assert.deepEqual(requests[1], requests[0]);
-    assert.equal(Object.hasOwn(requests[0], 'max_tokens'), false);
-    assert.equal(Object.hasOwn(requests[0], 'max_completion_tokens'), false);
-    for (const [index, cap] of [[2, 8192], [3, 16384]]) {
-        assert.equal(Object.hasOwn(requests[index], 'max_tokens'), false);
-        assert.equal(requests[index].max_completion_tokens, cap);
-    }
-    const attempts = diagnostics().filter(entry => entry.message === '发出模型请求');
-    assert.deepEqual(attempts.map(entry => entry.details.maxOutputTokens), [null, null, 8192, 16384]);
-});
-
-test('官方快速批改到达总输出重试上限，仍截断时停止', async () => {
-    const truncated = event({ delta: { content: '得分：1' }, finish_reason: 'length' }, { completion_tokens: 9000 });
-    const { call, requests } = setup([{ body: truncated }, { body: truncated }], {
-        ...config, endpoint: 'https://api.ai.five-plus-one.com/v1/chat/completions', model: 'aimarker-fast', maxOutputTokens: 8192,
-    });
-    await assert.rejects(call(), error => error.code === 'OUTPUT_TRUNCATED');
-    assert.equal(requests.length, 2);
-    assert.equal(requests[0].max_tokens, 8192);
-    assert.equal(Object.hasOwn(requests[1], 'max_tokens'), false);
-    assert.equal(requests[1].max_completion_tokens, 16384);
-});
+}
 
 test('关闭超时重试时保持旧行为：状态不明不重复发送请求', async () => {
     const { call, requests } = setup([{ kind: 'timeout' }], { ...config, retryPolicy: { retryOnTimeout: false } });
@@ -433,7 +389,7 @@ test('diagnostics preserve request models, gateway IDs and timeout retries acros
         },
     ], {
         ...config, model: 'custom/vision:pro', apiKey: 'private-key',
-        endpoint: 'https://private-user:private-password@example.test/private-path?secret=private-query',
+        endpoint: 'https://example.test/private-path?secret=private-query',
         retryPolicy: { retryOnTimeout: true },
     });
     await call();

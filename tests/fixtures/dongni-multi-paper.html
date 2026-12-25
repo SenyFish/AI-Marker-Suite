@@ -32,11 +32,6 @@ const interaction = mode.endsWith('interactions');
 const transportErrors = mode.endsWith('-errors');
 const telemetryTrial = mode.endsWith('-telemetry-trial');
 const heartbeats = [];
-if (telemetryTrial) {
-    const setIntervalForFixture = window.setInterval.bind(window);
-    window.setInterval = (callback, delay, ...args) =>
-        setIntervalForFixture(callback, delay === 20000 ? 300 : delay, ...args);
-}
 const afterQuestionSwitch = mode.includes('-image-after-switch-');
 const imageErrors = mode.includes('-image-errors-');
 const stripAnswers = afterQuestionSwitch || imageErrors;
@@ -81,7 +76,6 @@ const storage = {
         } }, bindings: {}
     }),
     'ai-grading-providers-v2': JSON.stringify({ providers: {
-        '5plus1官方': { apiKey: 'fixture' },
         Fixture: { endpoint: 'https://ai.fixture.invalid/v1/chat/completions', apiKey: 'fixture-api-secret', models: { fixture: {}, 'fixture-new': {} } }
     }, activeProvider: 'Fixture', activeModel: 'fixture' }),
     'ai-grading-workflows': JSON.stringify({ workflows: { fixture: {
@@ -109,10 +103,9 @@ const images = new Map(sequence.map(key => {
 }));
 window.GM_xmlhttpRequest = request => {
     const url = new URL(request.url);
-    if (url.hostname === 'api.aimarking.five-plus-one.com' && url.pathname === '/v1/telemetry/heartbeat') {
-        heartbeats.push({ body: JSON.parse(request.data), auth: request.headers.Authorization, timeout: request.timeout });
-        queueMicrotask(() => telemetryTrial ? request.ontimeout() : request.onload({ status: 204 }));
-        return { abort() {} };
+    if (url.hostname.endsWith('.five-plus-one.com')) {
+        heartbeats.push(url.hostname);
+        throw Error('同屏批改不能访问账号或上报服务');
     }
     if (request.method === 'GET' && url.hostname === 'cdn.dongni100.com') {
         const key = url.pathname.split('/').at(-1).split('.')[0];
@@ -549,27 +542,10 @@ if (spa) {
                     '同屏部分提交后，其余答卷仍按试改等待教师确认');
                 clickAction('asd-batch-select-all');
             }
-            if (telemetryTrial && document.querySelector('.channel-badge-dev,.channel-badge-preview,.channel-badge-stable')) {
-                await until(() => heartbeats.some(x => x.body.graded === 15 && x.body.submitted === 0), '缺少试改整屏出分进度');
-            }
             clickAction('confirm-submit-btn');
             if (telemetryTrial) {
-                await until(() => parent.readProgressInfo.myselfReadCount >= 15, '心跳不可达时同屏提交未完成');
-                const eligible = document.querySelector('.channel-badge-dev,.channel-badge-preview,.channel-badge-stable');
-                if (eligible) {
-                    await until(() => heartbeats.some(x => x.body.submitted === 15), '没有上报同屏确认提交的 15 份答卷', 14000);
-                    const last = heartbeats.find(x => x.body.submitted === 15);
-                    assert(last.body.graded >= 15 && last.body.graded <= 16 && last.body.platform === 'dongni' && last.body.gradingMode === 'trial',
-                        '同屏上报 15 份提交并继续累计下一屏');
-                    assert(last.body.progress?.presetId && last.body.progress.questionNumber === '1(1)(1)',
-                        '同屏心跳随批阅计数发送方案标识和题号');
-                    assert(!last.auth && last.timeout === 5000 && !/山河|fixture-api-secret|answerCard/.test(JSON.stringify(last.body)),
-                        '匿名心跳仅发送结构化数据，超时设置为 5 秒');
-                    assert(![...document.querySelectorAll('.toast-notification')].some(t => /心跳|统计|上报/.test(t.textContent)),
-                        '心跳不可达时不提示错误');
-                } else {
-                    assert(heartbeats.length === 0, '临时验收渠道不收集统计');
-                }
+                await until(() => parent.readProgressInfo.myselfReadCount >= 15, '离线同屏提交未完成');
+                assert(heartbeats.length === 0, '同屏批改和提交均不得上报');
                 result({ passed: true });
                 return;
             }

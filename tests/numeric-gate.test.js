@@ -127,7 +127,7 @@ test('纠正流合法值照常填入（闸零影响）', async () => {
 // ---------- 主流程接线（startAutoGrading 真实链路） ----------
 async function runMainFlowWithScore(finalScore) {
     const grabMain = (name) => grab(MAIN_SRC, new RegExp('(?:async )?function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}'), name);
-    const engineSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ai-engine.js'), 'utf8');
+    const engineSrc = require('./_engine.cjs');
     const parts = [
         grab(engineSrc, /(?:async )?function probeImageDimensions\([^)]*\) \{[\s\S]*?\n\}/, 'probeImageDimensions'),
         grab(engineSrc, /(?:async )?function filterUsableImagesForAI\([^)]*\) \{[\s\S]*?\n\}/, 'filterUsableImagesForAI'),

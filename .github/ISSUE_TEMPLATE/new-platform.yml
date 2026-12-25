@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         如果你希望 AI 批改助手支持新的阅卷平台，请填写以下信息。
-        **如果能提供测试账号，适配速度会快很多！** 欢迎[联系作者](https://r-l.ink/contact)私下沟通账号事宜。
+        请只提供脱敏示例。勿提交账号、密钥或学生信息。
 
   - type: input
     id: platform-name
@@ -41,17 +41,7 @@ body:
     attributes:
       label: 页面截图（可选）
       description: 阅卷页面截图（请遮挡学生信息、姓名、考号等隐私内容）或截图链接
-      placeholder: "可粘贴图片链接，或说明截图稍后通过联系方式发送"
-
-  - type: dropdown
-    id: test-account
-    attributes:
-      label: 能否提供测试账号？
-      options:
-        - 可以，我会通过联系方式私下提供
-        - 不方便提供
-    validations:
-      required: true
+      placeholder: "请仅附已脱敏的页面示例"
 
   - type: checkboxes
     id: privacy

@@ -11,13 +11,12 @@ body{margin:0;font:14px/1.5 sans-serif}
 <script>
 const embeddedStorage={};window.GM_getValue=(k,d)=>embeddedStorage[k]??d;window.GM_setValue=(k,v)=>embeddedStorage[k]=v;window.GM_deleteValue=k=>delete embeddedStorage[k];
 window.GM_xmlhttpRequest=o=>{queueMicrotask(()=>o.onerror?.({message:'fixture'}));return{abort(){}}};window.GM_registerMenuCommand=()=>{};
-window.getChannelName=()=> 'dev';window.getBuildChannel=()=> 'dev';window.getBuildChannelLabel=()=> '开发版';
 </script>
 <script src="../../node_modules/@fiveplusone/embedded-ui/index.cjs"></script>
 <script src="../../node_modules/dompurify/dist/purify.min.js"></script><script src="../../node_modules/marked/lib/marked.umd.js"></script><script src="../../node_modules/katex/dist/katex.min.js"></script>
-<script src="../../src/core/config.js"></script><script src="../../src/core/state.js"></script><script src="../../src/core/runtime.js"></script><script src="../../src/core/marker-account.js"></script>
+<script src="../../src/core/config.js"></script><script src="../../src/core/state.js"></script><script src="../../src/core/runtime.js"></script><script src="../../src/offline/restore.js"></script>
 <script src="../../src/core/preset.js"></script><script src="../../src/core/score.js"></script><script src="../../src/core/blank-detector.js"></script>
-<script src="../../src/core/ui-toast.js"></script><script src="../../src/core/ui-modal.js"></script><script src="../../src/core/ui-button.js"></script><script src="../../src/core/ai-engine.js"></script><script src="../../src/core/prompt.js"></script><script src="../../src/core/ui-markdown.js"></script><script src="../../src/core/ui-settings.js"></script>
+<script src="../../src/core/ui-toast.js"></script><script src="../../src/core/ui-modal.js"></script><script src="../../src/core/ui-button.js"></script><script src="../../src/core/ai-engine.js"></script><script src="../../src/offline/providers.js"></script><script src="../../src/core/prompt.js"></script><script src="../../src/core/ui-markdown.js"></script><script src="../../src/core/ui-settings.js"></script>
 <body><button id="host-control">页面操作</button><section id="component-sample"><div class="sample-bar"></div></section><pre id="result"></pre>
 <script>
 (async()=>{
@@ -75,12 +74,9 @@ window.getChannelName=()=> 'dev';window.getBuildChannel=()=> 'dev';window.getBui
   const supportRows=[...panel.querySelector('.about-section .about-links').children];
   const expectedSupport=[
     ['导出诊断包','#btn-export-diagnostics'],
-    ['上传诊断包','#btn-upload-diagnostics'],
-    ['帮助文档','https://aimarking.five-plus-one.com/'],
-    ['GitHub 仓库','https://github.com/five-plus-one/AI-Marker-Suite'],
-    ['联系作者','https://r-l.ink/contact'],
   ];
-  assert(supportRows.length===expectedSupport.length,'帮助与支持保留五个操作');
+  assert(supportRows.length===1,'关于页只提供本地导出');
+  assert(!panel.querySelector('#btn-upload-diagnostics,#cloud-actions,#official-endpoint,#btn-check-update'),'不含上传、联网账户与更新入口');
   const drawings=new Set();
   for(const [index,row] of supportRows.entries()){
     const [label,target]=expectedSupport[index];
@@ -104,11 +100,10 @@ window.getChannelName=()=> 'dev';window.getBuildChannel=()=> 'dev';window.getBui
     assert(document.activeElement===row,'键盘聚焦到操作 '+label);
     drawings.add(path.getAttribute('d'));
   }
-  assert(drawings.size===5,'五个操作各有对应图形');
+  assert(drawings.size===1,'导出图标正确');
   const diagnosticActions=[];
   window.showDiagnosticExport=(upload=false)=>diagnosticActions.push(upload);
   supportRows[0].querySelector('svg').dispatchEvent(new MouseEvent('click',{bubbles:true}));
-  supportRows[1].click();
   assert(diagnosticActions.length===1&&diagnosticActions[0]===false,'点击图标仍可导出，合成点击不触发上传');
   const modal=showConfirmModal('请核对本次设置');await tick();const dialog=document.querySelector('.ai-modal-card');assert(dialog&&rect(dialog).right<=innerWidth+1,'通用弹窗保持在视口内');for(const b of dialog.querySelectorAll('button'))assert(inside(b,dialog),'通用弹窗操作完整可达');dialog.querySelector('.ai-modal-btn-confirm').click();assert(await modal,'通用弹窗确认正常');
   document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify({runId,passed:true,width:innerWidth,checks,theme}))));

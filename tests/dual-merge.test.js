@@ -17,7 +17,7 @@ const vm = require('vm');
 function loadEngine() {
     // score.js 先于 ai-engine.js 载入：mergeDualValue 依赖 ScoreCalculator（构建产物同全局）
     const scoreSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'score.js'), 'utf8');
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ai-engine.js'), 'utf8');
+    const src = require('./_engine.cjs');
     const store = {};   // GM 存储空启动（走 _getDefault）
     const sandbox = {
         console: { log: () => {}, warn: () => {}, error: () => {} },
@@ -315,7 +315,7 @@ test('仲裁降级路径接线：仲裁模型配置不完整时按 mergeMode 合
 
 // ---------- 工作流迁移兼容：内置工作流缺 mergeMode → 补 'round' ----------
 test('迁移兼容：内置双评工作流缺 mergeMode 时补 round', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ai-engine.js'), 'utf8');
+    const src = require('./_engine.cjs');
     const seeded = {
         workflows: {
             '双评模式(高精度)': {

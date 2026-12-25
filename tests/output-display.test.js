@@ -46,6 +46,7 @@ test('历史阅读型导出按记录自身模式解释缺省值，原始导出�
     const e = env(), files = [];
     e.cfg.outputMode = 'score-only';
     e.sb.Blob = Blob;
+    e.sb.KATEX_INLINE_CSS = require('../scripts/katex-css.cjs').inlineKatexCSS();
     load(e, 'src/core/history.js');
     const manager = vm.runInContext('HistoryManager', e.sb);
     manager._download = (content, name) => files.push({ content, name });
@@ -61,6 +62,8 @@ test('历史阅读型导出按记录自身模式解释缺省值，原始导出�
     await manager.exportHTML([compact, legacy], { includeImages: false });
     const html = await files[1].content.text();
     assert.ok(html.includes(notice));
+    assert.match(html, /data:font\/woff2;base64,/);
+    assert.doesNotMatch(html, /cdn\.jsdelivr\.net|<link[^>]+stylesheet/);
     assert.ok(html.includes('精简模式下不提供评分依据。'));
     assert.ok(html.includes('>未能识别</div>'), '旧记录不根据当前方案推断输出模式');
     manager.exportJSON([compact, legacy]);

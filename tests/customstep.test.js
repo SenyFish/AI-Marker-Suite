@@ -22,7 +22,7 @@ function loadCore(file) {
 
 function loadMergeDual() {
     const score = loadCore('score.js');
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ai-engine.js'), 'utf8');
+    const src = require('./_engine.cjs');
     const fnMatch = src.match(/function mergeDualValue\([^)]*\) \{[\s\S]*?\n\}/);
     const mergeMatch = src.match(/function mergeDualSubScores\([^)]*\) \{[\s\S]*?\n\}/);
     assert.ok(fnMatch, 'mergeDualValue 函数未找到');

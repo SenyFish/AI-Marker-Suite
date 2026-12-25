@@ -44,7 +44,7 @@ function jpeg(width, height) {
 
 function loadGate() {
     // 提取废图闸纯函数（同 paper-guard 的 vm 提取模式）
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ai-engine.js'), 'utf8');
+    const src = require('./_engine.cjs');
     const grab = (name) => {
         const m = src.match(new RegExp('(?:async )?function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}'));
         assert.ok(m, name + ' 函数未找到');
@@ -117,7 +117,7 @@ test('空图片数据剔除；混合列表 kept/removed 索引正确', () => {
 
 // ---------- 行为：callAIOnce 请求组装汇聚点 ----------
 function loadEngineForRequest() {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ai-engine.js'), 'utf8');
+    const src = require('./_engine.cjs');
     const requests = [];
     const warns = [];
     const sandbox = {
@@ -128,7 +128,7 @@ function loadEngineForRequest() {
         GM_getValue: (k, d) => d, GM_setValue: () => {},
         fetch: async () => { throw new Error('no net'); },
         atob: (s) => Buffer.from(s, 'base64').toString('binary'),
-        setTimeout: (fn) => fn(), clearTimeout: () => {},
+        URL, setTimeout: (fn, ms) => ms === 120000 ? setTimeout(fn, ms).unref() : fn(), clearTimeout,
         AbortController, Math, JSON, Date, Error, RegExp, String, Number, Array, Object, Promise,
         parseFloat, parseInt, isNaN, isFinite,
         GM_xmlhttpRequest(options) {
@@ -170,7 +170,7 @@ test('参考答案图片不能替代缺失或全部不可用的学生答卷', as
 test('评分请求逐图注明参考资料与学生答卷，过滤后仍保留各自用途', async () => {
     const { callAIOnce, requests } = loadEngineForRequest();
     const reference = png(800, 600), student = png(900, 700);
-    await callAIOnce('评分', [student], { gradingRequest: true }, null, [png(942, 4), reference], 2048);
+    await callAIOnce('评分', [student], { endpoint: 'https://e.test', apiKey: 'k', model: 'm', gradingRequest: true }, null, [png(942, 4), reference], 2048);
     const content = requests[0].messages[0].content;
     const indexes = content.flatMap((item, i) => item.type === 'image_url' ? [i] : []);
     assert.equal(indexes.length, 2);

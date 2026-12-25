@@ -1,0 +1,101 @@
+name: 离线版验证与上游同步
+
+on:
+  schedule:
+    # 每天北京时间 04:17
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+  push:
+    branches: [dev, 'offline/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'SenyFish/AI-Marker-Suite' && (github.event_name == 'push' || github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-latest
+    outputs:
+      candidate: ${{ steps.plan.outputs.candidate }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 生成待测提交
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$GITHUB_SHA"
+          publish=false
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            candidate=$(node scripts/sync-upstream.cjs prepare)
+            if [[ "$candidate" == "$GITHUB_SHA" ]]; then
+              echo "上游 dev 已同步，无需合并。" >> "$GITHUB_STEP_SUMMARY"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git checkout --detach "$candidate"
+            publish=true
+          fi
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "待测提交 $candidate" >> "$GITHUB_STEP_SUMMARY"
+      - name: 安装锁定依赖
+        if: steps.plan.outputs.candidate
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: 单元测试
+        if: steps.plan.outputs.candidate
+        run: node --test tests/*.test.js
+      - name: 构建并验证离线脚本和平台匹配
+        if: steps.plan.outputs.candidate
+        run: |
+          node build.js --channel=dev
+          node scripts/verify-offline.cjs
+          node scripts/verify-bundle.cjs
+          sha256sum dist/ai_marker.user.js > "$RUNNER_TEMP/bundle.sha256"
+      - name: 运行完整 Chrome 验收矩阵
+        if: steps.plan.outputs.candidate
+        env:
+          CI_BROWSER_JOBS: '4'
+        run: |
+          node scripts/ci/browser.cjs
+          sha256sum --check "$RUNNER_TEMP/bundle.sha256"
+          git diff --exit-code HEAD --
+      - name: 保存通过验证的用户脚本
+        if: steps.plan.outputs.candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ai-marker-dev-${{ steps.plan.outputs.candidate }}
+          path: dist/ai_marker.user.js
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: >-
+      needs.verify.result == 'success' && needs.verify.outputs.publish == 'true' &&
+      github.repository == 'SenyFish/AI-Marker-Suite' && github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 重新计算合并提交并只推送已通过验证的版本
+        env:
+          TESTED_COMMIT: ${{ needs.verify.outputs.candidate }}
+        run: node scripts/sync-upstream.cjs publish

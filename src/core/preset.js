@@ -43,7 +43,7 @@ const PresetManager = {
         } else {
             // 首次使用（键不存在）：初始化默认并保存（语义不变）
             let defaultCfg = {
-                provider: 'OpenAI兼容', endpoint: SCRIPT_CONFIG.DEFAULT_ENDPOINT, model: SCRIPT_CONFIG.DEFAULT_MODEL
+                provider: 'DeepSeek', endpoint: SCRIPT_CONFIG.DEFAULT_ENDPOINT, model: SCRIPT_CONFIG.DEFAULT_MODEL
             };
             try {
                 const oldConfigStr = GM_getValue('ai-grading-config');
@@ -131,10 +131,16 @@ const PresetManager = {
         return changed;
     },
     _migrateProvider(list) {
-        const migration = { '5plus1': 'OpenAI兼容', '5plus1官方': 'OpenAI兼容', 'openai': 'OpenAI兼容' };
+        const migration = { openai: 'OpenAI兼容' };
         let changed = false;
         for (const cfg of Object.values(list)) {
-            if (Object.hasOwn(migration, cfg.provider)) {
+            if (typeof isLegacyAccountName === 'function' && isLegacyAccountName(cfg.provider)) {
+                delete cfg.apiKey;
+                delete cfg.endpoint;
+                cfg.provider = 'DeepSeek';
+                cfg.model = SCRIPT_CONFIG.DEFAULT_MODEL;
+                changed = true;
+            } else if (Object.hasOwn(migration, cfg.provider)) {
                 cfg.provider = migration[cfg.provider];
                 changed = true;
             }
@@ -423,17 +429,19 @@ const PresetManager = {
         if (provider) {
             const model = config.model || Object.keys(provider.models)[0];
             const credentials = ProviderManager.getCredentialConfig(config.provider);
-            const officialApiLine = credentials.officialAccountId ? getOfficialApiLine(provider) : '';
             return {
                 ...config, model,
-                endpoint: officialApiLine ? getOfficialApiEndpoint(officialApiLine) : provider.endpoint,
-                ...(officialApiLine ? { officialApiLine } : {}),
-                ...credentials,
-                apiKey: credentials.officialAccountId ? '' : credentials.apiKey || config.apiKey,
+                endpoint: provider.endpoint,
+                apiKey: credentials.apiKey,
             };
         }
 
-        // 最后回退到当前活跃的供应商/模型
+        if (config.provider) {
+            throw withGradingModel(Object.assign(new Error('方案指定的供应商不可用，请重新选择接口'),
+                { code: 'AI_MODEL_UNAVAILABLE' }), config);
+        }
+
+        // 只有从未选择供应商的旧方案可使用当前活动接口。
         return {
             ...config,
             provider: ProviderManager.data.activeProvider,

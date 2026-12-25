@@ -4,7 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { on } = require('node:events');
-const { isCancelledInterception, isFixtureBackgroundRequest } = require('./browser-interception.cjs');
+const { isCancelledInterception, isRetiredService } = require('./browser-interception.cjs');
 const { verifySettingsViewport } = require('./verify-settings-viewport.cjs');
 const root = path.resolve(__dirname, '..');
 const candidates = [process.env.CHROME_BIN, process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome', '/usr/bin/chromium'];
@@ -181,9 +181,16 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
-            'hanhan', 'xinjiaoyu', 'schcur', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-units', 'aitanjiu-batch', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late', 'qimingdaren', 'jsedutech']
+            'hanhan', 'xinjiaoyu', 'schcur', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-units', 'aitanjiu-batch', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late', 'qimingdaren', 'jsedutech', 'jsedutech-hheduc']
             .filter(fixture => !selected || fixture === selected || (!exact && fixture.startsWith(selected + '-')));
         if (!fixtures.length) throw Error('Unknown browser fixture');
+        if (fixtures.includes('review-evidence')) {
+            // 这个夹具直接加载源码，注入与构建产物相同的本地字体。
+            const css = require('./katex-css.cjs').inlineKatexCSS();
+            await client.send('Page.addScriptToEvaluateOnNewDocument', {
+                source: 'if (location.pathname.endsWith("/review-evidence.html")) window.KATEX_INLINE_CSS = ' + JSON.stringify(css)
+            });
+        }
         let consoleMessages = [];
         let interceptionEnabled = false, interceptionError, navigation = 0, cancelledInterceptions = 0;
         const cancelledRequests = new Set();
@@ -255,13 +262,9 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const requestNavigation = navigation;
             (async () => {
                 const url = new URL(event.params.request.url);
-                // Background checks can outlive their page. Dedicated update and telemetry tests supply GM responses.
-                if (isFixtureBackgroundRequest(url, event.params.request.method)) {
-                    try {
-                        await client.send('Fetch.failRequest', { requestId: event.params.requestId, errorReason: 'Aborted' });
-                    } catch (error) {
-                        if (!/^Invalid InterceptionId\.?$/.test(error.message)) throw error;
-                    }
+                if (isRetiredService(url)) {
+                    interceptionError = new Error('脚本尝试访问已停用的服务 ' + url.hostname);
+                    await client.send('Fetch.failRequest', { requestId: event.params.requestId, errorReason: 'Aborted' });
                     return;
                 }
                 let body = '', type = 'text/plain', status = 404;
@@ -504,7 +507,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 } else if (url.hostname === 'ynhhjy.oss-accelerate.aliyuncs.com' && url.pathname.startsWith('/ems/')) {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="1528" height="353"><text x="20" y="50">合成作答 ' + url.pathname + '</text></svg>';
                     type = 'image/svg+xml'; status = 200;
-                } else if (url.hostname === 'www.jsedutech.com') {
+                } else if (url.hostname === 'www.jsedutech.com' || url.hostname === 'www.hheduc.com') {
                     type = 'text/html; charset=utf-8'; status = 200;
                     if (url.pathname === '/oms/readPaper') body = jsedutechHtml;
                     else if (url.pathname === '/dist/ai_marker.user.js') { body = bundle; type = 'application/javascript'; }
@@ -640,7 +643,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
             const qimingdaren = fixture === 'qimingdaren';
-            const jsedutech = fixture === 'jsedutech';
+            const jsedutech = fixture === 'jsedutech' || fixture === 'jsedutech-hheduc';
             if (fixture === 'z20esu' || fixture === 'z20esu-group' || qimingdaren || jsedutech || deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || aitanjiu || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || schcur || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
@@ -675,7 +678,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 if (fixture === 'z20esu-group') url = 'https://group.z20esu.com/exam/monitor_group/index.jsp?run=' + runId;
                 if (fixture === 'z20esu') url = 'https://campus.region.z20esu.com/exam/teacher/index.jsp?run=' + runId;
                 if (qimingdaren) url = 'https://ks.qimingdaren.com/readpaper/center?run=' + runId;
-                if (jsedutech) url = 'https://www.jsedutech.com/oms/readPaper?run=' + runId;
+                if (jsedutech) url = `https://${fixture === 'jsedutech-hheduc' ? 'www.hheduc.com' : 'www.jsedutech.com'}/oms/readPaper?run=${runId}`;
                 if (jzsmartedu) {
                     const jzMode = fixture.slice(fixture.indexOf('-') + 1);
                     const route = jzMode === 'spa' ? '/home' : jzMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
@@ -756,9 +759,9 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             }
             results.push({ fixture, width, theme, touch, ...result });
         }
-        if (fixtures.includes('embedded-ui')) {
+        if (fixtures.includes('embedded-ui') && themes.includes('light')) {
             if (interceptionEnabled) await client.send('Fetch.disable');
-            for (const width of [420, 1280]) {
+            for (const width of [420, 1280].filter(width => widths.includes(width))) {
                 const runId = 'settings-viewport-' + width + '-' + Date.now();
                 const fixtureUrl = pathToFileURL(path.join(root, 'tests/fixtures/embedded-ui.html')).href;
                 await client.send('Emulation.resetPageScaleFactor');

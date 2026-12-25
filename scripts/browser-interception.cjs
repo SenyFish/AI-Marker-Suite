@@ -5,9 +5,9 @@ async function isCancelledInterception(error, isCancelled, settle = ms => new Pr
     await settle(150);
     return isCancelled();
 }
-function isFixtureBackgroundRequest(url, method) {
-    if (url.href === 'https://api.aimarking.five-plus-one.com/v1/telemetry/heartbeat') return true;
-    return method === 'GET' && url.origin === 'https://auto-update.aimarking.five-plus-one.com'
-        && /^\/ota\/(?:(?:dev|preview)\/)?(?:manifest\.json|ai_marker\.user\.js)$/.test(url.pathname);
+
+function isRetiredService(url) {
+    return /(?:^|\.)five-plus-one\.(?:com|github\.io)\.*$/i.test(url.hostname);
 }
-module.exports = { isCancelledInterception, isFixtureBackgroundRequest };
+
+module.exports = { isCancelledInterception, isRetiredService };

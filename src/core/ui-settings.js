@@ -315,22 +315,6 @@ function createSettingsPanel(options) {
             .mode-segmented input[value="trial"]:checked + label { background: #7c3aed; }
             .mode-segmented input[value="unattended"]:checked + label { background: #D93025; }
             .mode-desc { font-size: 12px; color: #86868b; line-height: 1.5; margin-top: 8px; min-height: 32px; }
-            #ai-grading-settings .marker-wallet-line {
-                color-scheme: light only; color: #172033; background: #fff; border: 1px solid #dce3ed;
-                border-radius: 10px; padding: 9px 12px; display: flex; flex-wrap: wrap; align-items: center;
-                justify-content: space-between; gap: 6px 12px; min-width: 0; margin: 10px 0;
-            }
-            #ai-grading-settings .marker-wallet-line[hidden] { display: none !important; }
-            #ai-grading-settings .marker-wallet-summary { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
-            #ai-grading-settings .marker-wallet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-            #ai-grading-settings .marker-wallet-actions :is(button,a) { min-height: 44px; }
-            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link {
-                border: 0; background: transparent; color: #2166ad; font: inherit;
-                padding: 4px 8px; border-radius: 6px; cursor: pointer;
-            }
-            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link:hover { background: #f1f5f9; }
-            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link:focus-visible { outline: 2px solid #2166ad; }
-            #ai-grading-settings .marker-wallet-actions button[hidden] { display: none !important; }
             #ai-grading-settings .quick-model-panel {
                 color-scheme: light only; color: #172033; background: #fff; border: 1px solid #dce3ed;
                 border-radius: 12px; padding: 14px; display: grid; gap: 10px; min-width: 0;
@@ -458,12 +442,6 @@ function createSettingsPanel(options) {
             .about-version { font-size: 13px; color: #86868b; margin: 0; }
             .channel-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 500; vertical-align: middle; }
             .channel-badge-stable { background: rgba(52,199,89,0.12); color: rgba(52,199,89,0.9); }
-            .channel-badge-preview { background: rgba(255,159,10,0.12); color: rgba(255,159,10,0.9); }
-            .channel-badge-dev { background: rgba(88,86,214,0.12); color: rgba(88,86,214,0.9); }
-            .about-channel-select { margin-top: 12px; text-align: center; }
-            .about-channel-select label { font-size: 12px; color: #86868b; margin-right: 8px; }
-            .about-channel-select select { padding: 4px 8px; border: 1px solid rgba(0,0,0,0.1); border-radius: 6px; font-size: 13px; background: #fff; cursor: pointer; }
-            .about-channel-hint { font-size: 11px; color: #999; margin-top: 4px; }
             .about-section { margin-bottom: 20px; }
             .about-section-title {
                 font-size: 12px; font-weight: 600; color: #86868b; text-transform: uppercase;
@@ -751,21 +729,10 @@ function createSettingsPanel(options) {
             #ai-grading-settings .marker-setting-heading {
                 display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: #172033;
             }
-            #ai-grading-settings .marker-acct-action, #ai-grading-settings .marker-balance-link {
-                min-height: 44px; display: inline-flex; align-items: center;
-            }
-            #ai-grading-settings .marker-balance-link { text-decoration: none; white-space: nowrap; }
-            #ai-grading-settings .marker-account-linked {
-                color: #16634e; background: #e8f5ef; font-size: 12px; border-radius: 12px; padding: 2px 8px;
-            }
             #ai-grading-settings .marker-setting-note {
                 color: #506077; font-size: 13px; line-height: 1.5; margin: 6px 0 0;
             }
             #ai-grading-settings .marker-setting-note:empty { display: none; }
-            #ai-grading-settings .marker-route-setting summary {
-                min-height: 44px; line-height: 44px; cursor: pointer; color: #506077; font-size: 13px;
-            }
-            #ai-grading-settings .marker-route-setting select { margin-bottom: 4px; }
             #ai-grading-settings .save-btn,
             #ai-grading-settings .mode-segmented input[type="radio"]:checked + label {
                 background: #172033 !important;
@@ -1163,6 +1130,7 @@ function createSettingsPanel(options) {
                                 </thead>
                                 <tbody id="scoring-units-list"></tbody>
                             </table>
+                            <div id="scoring-step-warning" class="mode-desc" role="status" hidden></div>
                             <datalist id="su-step-presets"><option value="1"></option><option value="0.5"></option><option value="0.25"></option><option value="0.1"></option></datalist>
                             <div class="scoring-table-footer">
                                 <span>总分</span>
@@ -1565,7 +1533,10 @@ function createSettingsPanel(options) {
             if (typeof PresetManager.migrateAll === 'function') PresetManager.migrateAll();
             PresetManager._writeDisabled = false;
             if (PresetManager.save() === false) return;
-            if (typeof markerSource === 'function') markerSource(importName, null);
+            if (options.idle) {
+                if (window.aiGradingState.isPaused) stopAutoGrading();
+                if (typeof activeMultiPaperReview !== 'undefined') activeMultiPaperReview?.dispose();
+            }
             renderPresetDropdown();
             fillFormFromActivePreset();
             showToast(`方案「${importName}」导入成功${exists ? '（已覆盖）' : ''}`);
@@ -1620,9 +1591,8 @@ function createSettingsPanel(options) {
         questionOnboarding.checked = !GM_getValue(QUESTION_ONBOARDING_DISABLED, false);
         showToast('配置引导设置尚未保存，请重试。');
     };
-    const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#settings-channel-select):not(#workflow-select)');
+    const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#workflow-select)');
     inputs.forEach(input => {
-        if (input.id.startsWith('cloud-')) return;
         input.addEventListener('input', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
         input.addEventListener('change', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
     });
@@ -1631,11 +1601,14 @@ function createSettingsPanel(options) {
         panel.querySelector('#' + id).addEventListener('change', () => refreshAnswerCheckOptions(panel));
     }
 
+    bindEndpointCredentials(panel.querySelector('#api-endpoint'), panel.querySelector('#api-key'),
+        () => ProviderManager.getProvider(panel.querySelector('#ai-provider').value));
+
     // API 密钥实时监听：输入变化时更新警告状态
     const apiKeyInput = panel.querySelector('#api-key');
     if (apiKeyInput) {
         apiKeyInput.addEventListener('input', () => {
-            const hasKey = apiKeyInput.value.trim().length > 0 || hasSettingsAccount();
+            const hasKey = apiKeyInput.value.trim().length > 0;
             const warning = document.getElementById('api-key-warning');
             const badge = document.getElementById('api-key-badge');
             if (warning) warning.classList.toggle('hidden', hasKey);
@@ -1845,7 +1818,6 @@ function setupSettingsMenuLayout(panel) {
             pagesRoot.querySelector(`.settings-page[data-page="${btn.dataset.page}"]`)?.classList.add('active');
             pagesRoot.scrollTop = 0;
             if (btn.dataset.page === 'data' && typeof HomeworkAnalysis !== 'undefined') HomeworkAnalysis.mountSettings(panel);
-            panel.dispatchEvent(new Event('marker-wallet-refresh'));
             panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         };
     });
@@ -1889,10 +1861,6 @@ function renderChangelogContent(container, changelog) {
         header.onclick = () => header.parentElement.classList.toggle('collapsed');
     });
 }
-
-let changelogRequest = null;
-let changelogCheckedAt = null;
-let remoteChangelogCache = null;
 
 async function renderChangelog() {
     const container = document.getElementById('changelog-list');
@@ -1950,13 +1918,11 @@ function openSettingsPanel() {
             textLabels: true,
             moreLabel: '更多设置操作',
         });
-        panel.dispatchEvent(new Event('marker-account-refresh'));
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.getBoundingClientRect();
         panel.classList.add('open');
         panel.querySelector('.close-btn')?.focus({ preventScroll: true });
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
-        panel.dispatchEvent(new Event('marker-wallet-refresh'));
     }
     // 按钮簇让位：按面板实际宽度计算，避免遮挡面板控件
     dockFloatingButtons();
@@ -1969,7 +1935,6 @@ function closeSettingsPanel({ immediate = false } = {}) {
         panel.inert = true;
         panel.classList.remove('open');
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
-        panel.dispatchEvent(new Event('marker-wallet-refresh'));
     }
     settingsViewportCleanup?.();
     settingsViewportCleanup = null;
@@ -2043,18 +2008,6 @@ function renderPresetDropdown() {
 }
 
 function fillFormFromActivePreset() {
-    const shareResult = document.getElementById('cloud-result');
-    if (shareResult) {
-        shareResult.hidden = true;
-        for (const id of ['cloud-code', 'cloud-url', 'cloud-key']) document.getElementById(id).value = '';
-        let source;
-        try { source = markerSource(PresetManager.data.active); }
-        catch (_) { /* 本地存储暂不可读时保留设置面板。 */ }
-        document.getElementById('cloud-status').textContent = source?.share
-            ? '已关联分享方案。同步时会读取分享者的最新版本。'
-            : source?.id ? '已关联我的云端方案。同步可取回最新内容，保存可上传本地修改。'
-                : '首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。';
-    }
     // 设置面板可能未创建（如在非阅卷页面），直接返回
     if (!document.getElementById('ai-grading-settings')) return;
     const config = PresetManager.getCurrentConfig();
@@ -2533,6 +2486,15 @@ function validateRequiredFields(options = {}) {
     const answerMissing = !answerText;
     const rubricMissing = !rubricText;
     const scoringValid = validateScoringUnits({ showErrors });
+    const warning = document.getElementById('scoring-step-warning');
+    if (warning && typeof ScoreCalculator !== 'undefined') {
+        warning.textContent = ScoreCalculator.rubricWarning(rubricText, {
+            units: getScoringUnitsFromForm(),
+            maxScore: Number(document.getElementById('scoring-max-score')?.value),
+            roundStep: Number(document.getElementById('scoring-round-step')?.value)
+        });
+        warning.hidden = !warning.textContent;
+    }
 
     // 更新预览容器的错误状态
     var answerPreview = document.getElementById('answer-preview');
@@ -2561,7 +2523,6 @@ function switchSettingsPage(pageId) {
     const nav = panel?.querySelector('.settings-nav');
     const btn = nav?.querySelector(`.settings-nav-item[data-page="${pageId}"]`);
     if (btn) btn.click();
-    document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-wallet-refresh'));
 }
 
 function updateUIVisibility() {
@@ -2590,13 +2551,9 @@ function updateUIVisibility() {
     updateSettingsHeaderStatus();
 }
 
-function hasSettingsAccount() {
-    return false;
-}
-
 function updateGroupHints() {
     const apiKeyInput = document.getElementById('api-key');
-    const hasKey = apiKeyInput?.value.trim() || hasSettingsAccount();
+    const hasKey = apiKeyInput?.value.trim();
     const required = validateRequiredFields({ showErrors: false });
 
     const groupAI = document.getElementById('group-ai');
@@ -2671,7 +2628,7 @@ function updateSettingsNavBadges() {
         plan: !document.getElementById('preset-select')?.value,
         grading: !_answerText || !_rubricText ||
             scoringUnits.some(u => !u.maxScore || u.maxScore <= 0),
-        ai: (!apiKeyInput?.value.trim() && !hasSettingsAccount()) || !endpointInput?.value.trim() || !workflowSelect?.value || !hasModels,
+        ai: !apiKeyInput?.value.trim() || !endpointInput?.value.trim() || !workflowSelect?.value || !hasModels,
         automation: !!batchEnabled && batchTarget <= 0,
         data: false,
         about: false,
@@ -2728,7 +2685,6 @@ async function handleDeletePreset() {
         if (PresetManager.save() === false) return;
         renderPresetDropdown();
         fillFormFromActivePreset();
-        if (typeof markerSource === 'function') markerSource(name, null);
         showToast(`方案「${name}」已删除`);
     }
 }
@@ -2798,6 +2754,19 @@ _unsafeWin.deleteModel = async function(modelId) {
     }
 };
 
+// 用户编辑地址时，跨站点必须重新输入密钥，不携带预填的密钥。
+function bindEndpointCredentials(address, key, current) {
+    address.addEventListener('input', () => {
+        const saved = current();
+        if (!saved?.apiKey || key.value !== saved.apiKey) return;
+        try {
+            if (new URL(address.value).origin === new URL(saved.endpoint).origin) return;
+        } catch { /* 编辑中的不完整地址也要移除预填凭据 */ }
+        key.value = '';
+        key.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+}
+
 function handleProviderChange() {
     const name = document.getElementById('ai-provider').value;
 
@@ -2812,115 +2781,20 @@ function handleProviderChange() {
     markUnsavedChanges();
 }
 
-function handleOfficialEndpointChange() {
-    if (document.getElementById('ai-provider').value !== '5plus1官方') return;
-    const line = document.getElementById('official-endpoint').value;
-    const saved = ProviderManager.saveOfficialConnection(line);
-    updateUIVisibility();
-    showToast(saved ? (line === 'default' ? '已恢复自动选线' : `已改用${officialApiLineLabel(line)}`) : '线路设置尚未保存，请重试');
-    return saved;
-}
-
-const OFFICIAL_ROUTE_DELAY_MESSAGES = {
-    busy: '批改服务暂时繁忙，请稍后重试。',
-    timeout: '批改线路响应超时，请稍后重试。',
-};
-
-function bindOfficialRouteTest(panel) {
-    const select = panel.querySelector('#official-endpoint');
-    const test = panel.querySelector('#official-route-test');
-    const use = panel.querySelector('#official-route-use-tested');
-    const status = panel.querySelector('#official-route-test-status');
-    const keyInput = panel.querySelector('#api-key');
-    let controller, testedLine;
-    const clear = () => {
-        controller?.abort();
-        controller = null;
-        testedLine = undefined;
-        use.hidden = true;
-        status.textContent = '';
-        test.textContent = '测试线路';
-    };
-    select.addEventListener('change', clear);
-    panel.querySelector('#ai-provider').addEventListener('change', clear);
-    keyInput.addEventListener('input', clear);
-    test.onclick = async () => {
-        if (controller) {
-            clear();
-            status.textContent = '已取消线路测试。';
-            return;
-        }
-        clear();
-        const key = markerManagedAccount()?.apiKey || keyInput.value.trim();
-        if (!key) { status.textContent = '请先连接五加一账号或填写 API 密钥。'; return; }
-        const pending = new AbortController();
-        controller = pending;
-        test.textContent = '取消测试';
-        status.textContent = '正在测试所选线路…';
-        const choice = select.value;
-        let result;
-        try {
-            result = await verifyOfficialApiKey(key, {
-                line: choice, signal: pending.signal,
-                onRetry: () => { status.textContent = '正在重试当前线路…'; },
-                onFallback: () => { status.textContent = '正在测试另一条线路…'; },
-            });
-        } catch (_) { result = { success: false, reason: 'network' }; }
-        if (controller !== pending) return;
-        test.textContent = '测试线路';
-        controller = null;
-        if ((markerManagedAccount()?.apiKey || keyInput.value.trim()) !== key) {
-            status.textContent = '连接信息已变化，请重新测试。';
-            return;
-        }
-        if (!result.success) {
-            status.textContent = result.reason === 'invalid' ? '连接未通过，请核对账号或 API 密钥。'
-                : result.reason === 'balance' ? '批改账户余额不足，请充值后再测试。'
-                    : result.reason === 'service' ? '线路可达，但批改请求未通过。请核对账户余额或模型权限。'
-                    : OFFICIAL_ROUTE_DELAY_MESSAGES[result.reason] || '暂时无法连接批改服务，请检查网络或尝试其他线路。';
-            return;
-        }
-        rememberVerifiedOfficialRoute(result);
-        testedLine = result.line;
-        const name = officialApiLineLabel(testedLine);
-        status.textContent = name + '可用。';
-        use.hidden = result.preferred === testedLine || result.revision !== officialApiRoutes.revision;
-        use.textContent = use.hidden ? '' : `改用${name}`;
-    };
-    use.onclick = () => {
-        if (!testedLine || !officialApiRoutes.endpoints.some(line => line.id === testedLine)) return;
-        select.value = testedLine;
-        if (handleOfficialEndpointChange()) use.hidden = true;
-    };
-}
-
-function officialApiLineLabel(line) {
-    const name = resolveOfficialApiLine(line).name;
-    return line === 'default' ? '自动选择（' + name.replace(/（自动分流）$/, '') + '）' : name;
-}
-
-function refreshOfficialEndpointOptions() {
-    const select = document.getElementById('official-endpoint');
-    if (!select || document.getElementById('ai-provider')?.value !== '5plus1官方') return;
-    const selected = getOfficialApiLine(ProviderManager.getProvider('5plus1官方'));
-    const endpoints = officialApiRoutes.endpoints;
-    select.replaceChildren(new Option(officialApiLineLabel('default'), 'default'),
-        ...endpoints.map(line => new Option(line.name, line.id)));
-    select.value = endpoints.some(line => line.id === selected) ? selected : 'default';
-    document.getElementById('official-route-selection').textContent = select.value === 'default' ? '自动选择' : officialApiLineLabel(select.value);
-    document.getElementById('api-endpoint').value = getOfficialApiEndpoint(select.value);
-}
-
 async function handleNewProvider() {
-    const name = await showPromptModal('请输入供应商名称');
-    if (!name || !name.trim()) return;
+    const name = (await showPromptModal('请输入供应商名称'))?.trim();
+    if (!name) return;
+    if (isLegacyAccountName(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
+        showAlertModal('请使用其他供应商名称');
+        return;
+    }
     if (ProviderManager.data.providers[name]) {
         showAlertModal("该供应商名称已存在！");
         return;
     }
     if (ProviderManager.addProvider(name, {
-        endpoint: normalizeChatCompletionsEndpoint(document.getElementById('api-endpoint').value),
-        apiKey: document.getElementById('api-key').value,
+        endpoint: '',
+        apiKey: '',
         models: {}
     }) === false) return;
     renderProviderDropdown();
@@ -2999,18 +2873,9 @@ function renderWorkflowDropdown(selectedId) {
     renderWorkflowInfo();
 }
 
-function markerWalletMarkup() {
-    return '';
-}
-
-function bindMarkerWalletSettings() {
-    return;
-}
-
 function bindQuickModelSettings(panel) {
     const views = [...panel.querySelectorAll('.quick-model-panel')];
-    let role = 'primary', timer;
-    const observedRequests = new Set();
+    let role = 'primary';
     const opened = new Set(views.filter(view => view.id === 'quick-model-for-ai'));
     const roles = { primary: '主模型', secondary: '副模型', arbitration: '仲裁模型' };
     const workflowSelect = panel.querySelector('#workflow-select');
@@ -3030,11 +2895,10 @@ function bindQuickModelSettings(panel) {
         const mode = panel.querySelector('input[name="grading-mode"]:checked')?.value || config.gradingMode || 'normal';
         const activeRole = reviewing ? role : 'primary';
         const choice = workflow && getGradingModelChoice(workflow, config.quickModels, mode, activeRole);
-        const catalog = readOfficialModelCache();
         const formattedModel = candidate => {
             const id = candidate?.model?.model;
             const model = candidate?.models.find(entry => entry.id === id);
-            return [model?.name || id, model?.multiplierLabel].filter(Boolean).join(' ');
+            return model?.name || id;
         };
         const summary = [workflowDisplayName(workflow), reviewing
             ? ['主 ' + formattedModel(getGradingModelChoice(workflow, config.quickModels, mode, 'primary')),
@@ -3086,11 +2950,6 @@ function bindQuickModelSettings(panel) {
                 selector.className = 'quick-model-role';
                 selector.dataset.quickModelFocus = 'workflow:' + (type || 'custom:' + entry.id);
                 selector.setAttribute('aria-pressed', String(workflow?.id === entry.id));
-                if (catalogWorkflowType(catalog, type)?.recommended) {
-                    selector.append(Object.assign(document.createElement('span'), {
-                        className: 'quick-workflow-recommendation', textContent: '推荐'
-                    }));
-                }
                 workflowGroup.append(selector);
             }
             body.append(workflowGroup);
@@ -3154,23 +3013,12 @@ function bindQuickModelSettings(panel) {
                     providerGroup.append(pTab);
                 }
                 body.append(providerGroup);
-            } else if (choice && !choice.official) {
+            } else if (choice) {
                 body.append(label(choice.original.provider));
             }
-            if (choice?.checkingPermission) {
-                body.append(label('正在核对令牌可用的模型…'));
-                continue;
-            }
             if (!choice?.models.length) {
-                body.append(label(choice?.permission ? '当前令牌没有可用的阅卷模型，请检查密钥权限。' : '当前供应商暂无模型，请在下方添加模型或编辑工作流。'));
+                body.append(label('当前供应商暂无模型，请在下方添加模型或编辑工作流。'));
                 continue;
-            }
-            if (choice.fallback) {
-                const notice = label(choice.permissionFallback ? '当前令牌无权使用原选模型，已切换为可用的推荐模型。' :
-                    choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
-                    '暂时无法读取原选模型，已使用离线应急模型。', 'quick-model-fallback');
-                notice.setAttribute('role', 'status');
-                body.append(notice);
             }
             const options = document.createElement('div');
             options.className = 'quick-model-options';
@@ -3196,37 +3044,17 @@ function bindQuickModelSettings(panel) {
                 const tags = document.createElement('span');
                 tags.className = 'quick-model-tags';
                 const tag = text => Object.assign(document.createElement('span'), { textContent: text });
-                if (model.multiplierLabel) tags.append(tag(model.multiplierLabel));
-                if (modelId === choice.recommended && choice.catalog?.revision) tags.append(tag('推荐'));
+                for (const name of model.tags) tags.append(tag(name));
                 item.append(name, tags);
-                if (model.summary) item.append(Object.assign(document.createElement('span'), {
-                    textContent: model.summary, className: 'marker-setting-note'
-                }));
                 options.append(item);
             }
             body.append(options);
-            if (choice.catalog?.multiplierNote) body.append(label(choice.catalog.multiplierNote));
             if (focusKey) [...view.querySelectorAll('[data-quick-model-focus]')]
                 .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
         }
     }
 
-    function refresh() {
-        void refreshOfficialModelCatalog();
-        paint();
-        if (panel.classList.contains('open')) timer ??= setInterval(refresh, 300000);
-        else if (timer) { clearInterval(timer); timer = null; }
-        for (const request of [officialModelRequest, officialModelAccess?.request]) {
-            if (!request || observedRequests.has(request)) continue;
-            observedRequests.add(request);
-            request.then(() => {
-                observedRequests.delete(request);
-                if (panel.isConnected) refresh();
-            });
-        }
-    }
-
-    panel.addEventListener('marker-quick-model-refresh', refresh);
+    panel.addEventListener('marker-quick-model-refresh', paint);
     panel.addEventListener('change', event => {
         if (event.target.matches('input[name="grading-mode"]')) paint();
     });
@@ -3238,7 +3066,6 @@ function renderWorkflowInfo() {
     const wf = draft?.id === configured.workflowId ? PresetManager.getGradingWorkflow?.(configured) || draft : draft;
     const panel = document.getElementById('ai-grading-settings');
     panel?.dispatchEvent(new Event('marker-quick-model-refresh'));
-    panel?.dispatchEvent(new Event('marker-wallet-refresh'));
     const descEl = document.getElementById('workflow-desc');
     const infoEl = document.getElementById('workflow-model-info');
 
@@ -3356,13 +3183,9 @@ function showWorkflowEditModal(wf) {
     function getModelOptions(providerName, current) {
         const provider = ProviderManager.getProvider(providerName);
         if (!provider) return '';
-        const official = providerName === '5plus1官方' && isOfficialModelProvider(provider);
-        const catalog = official ? readOfficialModelCache().models : [];
-        const options = new Map(official ? catalog.filter(item => item.enabled && item.vision).map(item => [item.id, item.name])
-            : Object.entries(provider.models || {}).map(([id, info]) => [id, info.label || id]));
+        const options = new Map(Object.entries(provider.models || {}).map(([id, info]) => [id, info.label || id]));
         if (current && !options.has(current)) {
-            const entry = catalog.find(item => item.id === current);
-            const name = entry?.name || provider.models?.[current]?.label || current;
+            const name = provider.models?.[current]?.label || current;
             options.set(current, ProviderManager.getCallConfig(providerName, current) ? name : name + '（当前不可用）');
         }
         const opts = [...options].map(([id, name]) =>
@@ -3654,6 +3477,15 @@ function saveAISettings(event) {
     if (provider) {
         const endpointInput = document.getElementById('api-endpoint');
         const normalizedEndpoint = normalizeChatCompletionsEndpoint(endpointInput.value);
+        if (normalizedEndpoint) {
+            try { validateModelEndpoint(normalizedEndpoint); }
+            catch (error) {
+                switchSettingsPage('ai');
+                revealSettingsField(endpointInput);
+                safeAlert(error.message);
+                return;
+            }
+        }
         endpointInput.value = normalizedEndpoint;
         provider.endpoint = normalizedEndpoint;
         provider.apiKey = document.getElementById('api-key').value;
@@ -3896,22 +3728,15 @@ function saveAISettings(event) {
 // ========== 新手引导 ==========
 let _onboardingDialogOpen = false; // 防止重复弹出
 let _onboardingOverlayEl = null;   // 引导弹窗根元素（SPA 导航离开批改页时需主动关闭）
-let _onboardingApiCheck = null;
-let _onboardingReconnect = null;
 
 // 关闭新手引导弹窗（供「离开批改页」生命周期清理调用）
 function hideOnboardingDialog() {
-    _onboardingReconnect?.abort();
-    _onboardingReconnect = null;
-    _onboardingApiCheck?.abort();
-    _onboardingApiCheck = null;
     if (_onboardingOverlayEl) {
         _onboardingOverlayEl.remove();
         _onboardingOverlayEl = null;
     }
     if (_onboardingDialogOpen) {
         _onboardingDialogOpen = false;
-        if (typeof setOnboardingUpdateNoticePaused === 'function') setOnboardingUpdateNoticePaused(false);
     }
 }
 
@@ -3932,18 +3757,17 @@ function showOnboardingDialog(forceShow, mode) {
     overlay.className = 'ai-modal-overlay';
     overlay.style.setProperty('z-index', '2147483647', 'important');
     _onboardingOverlayEl = overlay;
-    if (typeof setOnboardingUpdateNoticePaused === 'function') setOnboardingUpdateNoticePaused(true);
 
     let currentStep = 1;
     let presetName = '';
     let gradingMode = 'trial';
     let selectedWorkflow = 'fast';
-    const initialProviderName = Object.keys(ProviderManager.data?.providers || {})[0] || 'OpenAI兼容';
+    const initialProviderName = ProviderManager.data.activeProvider;
     const initialProvider = ProviderManager.getProvider(initialProviderName) || {};
     let obProviderName = initialProviderName;
-    let obEndpoint = initialProvider.endpoint || 'https://api.openai.com/v1/chat/completions';
+    let obEndpoint = initialProvider.endpoint || '';
     let obApiKey = initialProvider.apiKey || '';
-    let obModelId = Object.keys(initialProvider.models || {})[0] || 'gpt-4o-mini';
+    let obModelId = ProviderManager.data.activeModel || Object.keys(initialProvider.models || {})[0] || '';
     let needsGradingDetails = true;
     let detectedUnits = [];  // 检测到的小题列表
 
@@ -3965,7 +3789,7 @@ function showOnboardingDialog(forceShow, mode) {
             : s.nameModeStep ? '配置方案' : s.workflowStep ? '选择评分方式' : s.ctxStep ? '填写批改资料' : '方案已保存';
 
         overlay.innerHTML = `
-            <div class="ai-modal-card ${s.apiStep ? 'ai-onboarding-account' : s.workflowStep ? 'ai-onboarding-workflow' : ''}" role="dialog" aria-modal="true" aria-labelledby="ob-title"
+            <div class="ai-modal-card ${s.apiStep ? 'ai-onboarding-api' : s.workflowStep ? 'ai-onboarding-workflow' : ''}" role="dialog" aria-modal="true" aria-labelledby="ob-title"
                 style="max-height:85vh;display:flex;flex-direction:column;">
                 <div class="ai-modal-header" style="display:flex;align-items:center;gap:10px;padding:20px 24px 12px;border-bottom:1px solid rgba(0,0,0,0.06);flex-shrink:0;">
                     ${s.apiStep || s.workflowStep ? '' : '<span aria-hidden="true" style="font-size:20px;">🎓</span>'}
@@ -3994,11 +3818,9 @@ function showOnboardingDialog(forceShow, mode) {
     }
 
     function renderApiStep() {
-        const presets = [
-            { name: 'DeepSeek', endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash' },
-            { name: 'Kimi', endpoint: 'https://api.moonshot.cn/v1/chat/completions', model: 'kimi-k3' },
-            { name: 'OpenAI兼容', endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' },
-        ];
+        const presets = Object.entries(ProviderManager._getDefault().providers).map(([name, provider]) => ({
+            name, endpoint: provider.endpoint, model: Object.keys(provider.models)[0]
+        }));
         const presetButtons = presets.map(p =>
             `<button type="button" class="preset-btn ob-provider-preset" data-name="${p.name}" data-endpoint="${p.endpoint}" data-model="${p.model}" style="${obProviderName === p.name ? 'border-color:#0f172a;background:#0f172a;color:#fff;' : ''}">${p.name}</button>`
         ).join('');
@@ -4163,6 +3985,12 @@ function showOnboardingDialog(forceShow, mode) {
         const s = getStepInfo();
 
         if (s.apiStep) {
+            const saved = () => ProviderManager.getProvider(obProviderName);
+            const keyField = overlay.querySelector('#ob-apikey');
+            bindEndpointCredentials(overlay.querySelector('#ob-endpoint'), keyField, saved);
+            overlay.querySelector('#ob-provider-name').addEventListener('input', event => {
+                if (event.target.value !== obProviderName && keyField.value === saved()?.apiKey) keyField.value = '';
+            });
             overlay.querySelectorAll('.ob-provider-preset').forEach(btn => {
                 btn.onclick = () => {
                     obProviderName = btn.dataset.name;
@@ -4185,11 +4013,16 @@ function showOnboardingDialog(forceShow, mode) {
                 const endpoint = normalizeChatCompletionsEndpoint(overlay.querySelector('#ob-endpoint')?.value?.trim());
                 const key = overlay.querySelector('#ob-apikey')?.value?.trim();
                 const modelId = overlay.querySelector('#ob-model')?.value?.trim();
-                if (!pName || ['__proto__', 'constructor', 'prototype'].includes(pName)) { showStatus('请输入有效的供应商名称', 'error'); return; }
-                if (!endpoint || !/^https?:\/\//i.test(endpoint)) { showStatus('请输入以 http:// 或 https:// 开头的服务网关 URL', 'error'); return; }
+                if (!pName || isLegacyAccountName(pName) || ['__proto__', 'constructor', 'prototype'].includes(pName)) {
+                    showStatus('请输入有效的供应商名称', 'error');
+                    return;
+                }
+                try { validateModelEndpoint(endpoint); }
+                catch (error) { showStatus(error.message, 'error'); return; }
                 if (!key) { showStatus('请输入 API 密钥', 'error'); return; }
                 if (!modelId) { showStatus('请输入默认模型 ID', 'error'); return; }
 
+                const firstSetup = !ProviderManager.hasAnyConfiguredProvider();
                 const existing = ProviderManager.getProvider(pName);
                 const models = existing?.models ? { ...existing.models } : {};
                 if (!models[modelId]) models[modelId] = { label: modelId, tags: [] };
@@ -4200,16 +4033,21 @@ function showOnboardingDialog(forceShow, mode) {
                     showStatus('供应商配置保存失败，请重试', 'error');
                     return;
                 }
-                for (const wf of Object.values(WorkflowManager.data?.workflows || {})) {
-                    if (wf?.isBuiltin) {
-                        wf.model = { provider: pName, model: modelId, explicit: true, reasoningEffort: '' };
+                if (firstSetup) {
+                    for (const wf of Object.values(WorkflowManager.data.workflows)) {
+                        if (!wf.isBuiltin) continue;
+                        const selection = { provider: pName, model: modelId, explicit: true, reasoningEffort: '' };
+                        wf.model = { ...selection };
                         if (wf.dualEval) {
-                            wf.dualEval.secondary = { provider: pName, model: modelId, explicit: true, reasoningEffort: '' };
-                            wf.dualEval.arbitration = { provider: pName, model: modelId, explicit: true, reasoningEffort: '' };
+                            wf.dualEval.secondary = { ...selection };
+                            wf.dualEval.arbitration = { ...selection };
                         }
                     }
+                    if (WorkflowManager.save() === false) {
+                        showStatus('工作流保存失败，请重试', 'error');
+                        return;
+                    }
                 }
-                WorkflowManager.save();
                 obProviderName = pName;
                 obEndpoint = endpoint;
                 obApiKey = key;

@@ -1,18 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isCancelledInterception, isFixtureBackgroundRequest } = require('../scripts/browser-interception.cjs');
-test('only known background checks are retired during fixture navigation', () => {
-    const host = 'https://auto-update.aimarking.five-plus-one.com';
-    for (const channel of ['', 'dev/', 'preview/']) {
-        for (const file of ['manifest.json?_t=123', 'ai_marker.user.js']) {
-            const url = new URL(host + '/ota/' + channel + file);
-            assert.equal(isFixtureBackgroundRequest(url, 'GET'), true);
-            assert.equal(isFixtureBackgroundRequest(url, 'POST'), false);
-        }
+const { isCancelledInterception, isRetiredService } = require('../scripts/browser-interception.cjs');
+
+test('后台更新、遥测、工具站及未知的原服务子域名都属于违规访问', () => {
+    for (const host of ['api.aimarking.five-plus-one.com', 'auto-update.aimarking.five-plus-one.com',
+        'tools.aimarking.five-plus-one.com', 'new.five-plus-one.com.', 'five-plus-one.github.io']) {
+        assert.equal(isRetiredService(new URL('https://' + host + '/')), true);
     }
-    for (const path of ['https://xycp.xkw.com/v2/exam/mark/submit', 'https://example.com/ota/manifest.json',
-        host + '/ota/answer.png', host + '/v1/chat/completions', host + '/ota/pr-1/manifest.json']) {
-        assert.equal(isFixtureBackgroundRequest(new URL(path), 'GET'), false);
+    for (const host of ['api.deepseek.com', 'api.moonshot.cn', 'example.test', 'myfive-plus-one.com']) {
+        assert.equal(isRetiredService(new URL('https://' + host + '/')), false);
     }
 });
 test('late cancellation notification classifies a retired interception', async () => {

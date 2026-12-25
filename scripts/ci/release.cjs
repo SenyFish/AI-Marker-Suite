@@ -20,7 +20,7 @@ function renderNotes(manifest,target,stableVersion) {
   }
   const sections=[...grouped].map(([category,items])=>'### '+category+'\n'+items.map(item=>'- '+item).join('\n'));
   return ['# AI 批改助手 '+(preview?'Preview ':'')+'v'+manifest.version,'',
-    '[文档站](https://aimarking.five-plus-one.com/) · [稳定版安装](https://auto-update.aimarking.five-plus-one.com/ota/ai_marker.user.js) · [预览版安装](https://auto-update.aimarking.five-plus-one.com/ota/preview/ai_marker.user.js)','',
+    '本地版脚本请使用本仓库通过验证的构建产物。','',
     ...(preview?['预览版供测试使用，日常使用建议安装稳定版。','']:[]),
     '## '+(preview?'相对稳定版的更新':'更新内容'),'',sections.join('\n\n')||'本次构建沿用当前版本的功能。','',
     '推荐浏览器：Microsoft Edge + Tampermonkey。',''].join('\n').replace(/@([A-Za-z][A-Za-z0-9_-]*)/g,'＠$1');

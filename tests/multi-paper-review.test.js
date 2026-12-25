@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = readFileSync(path.join(__dirname, '../src/core/multi-paper-review.js'), 'utf8');
 const runtime = readFileSync(path.join(__dirname, '../src/core/runtime.js'), 'utf8');
 const imageSource = readFileSync(path.join(__dirname, '../src/core/image.js'), 'utf8');
-const engine = readFileSync(path.join(__dirname, '../src/core/ai-engine.js'), 'utf8');
+const engine = require('./_engine.cjs');
 const imageGate = engine.slice(engine.indexOf('function probeImageDimensions('), engine.indexOf('function filterUsableImagesForAI(')) +
     engine.match(/function filterUsableImagesForAI\(list\) \{[\s\S]*?\n\}/)[0];
 const { createMultiPaperReview, createMultiPaperReceipts } = vm.runInNewContext(runtime + '\n' + source +

@@ -47,16 +47,19 @@ async function verifySettingsViewport(client, width) {
         const normal = await inspect();
         assert(normal.inside && normal.dirty, '保存按钮和编辑状态在初始视口可达');
 
-        // Make the narrow toolbar smaller than the two labelled buttons across host font sets.
+        // Make the narrow toolbar smaller than the history button across host font sets.
         const pageScaleFactor = width === 420 ? 1.8 : 1.35;
         await client.send('Emulation.setPageScaleFactor', { pageScaleFactor });
         const zoomed = await inspect();
         assert(zoomed.height < 720 && zoomed.inside && zoomed.dirty && zoomed.buttonHeight >= 43.5,
             '可见视口缩小时保存按钮完整可达 ' + JSON.stringify(zoomed));
         if (width === 420) {
-            assert(!normal.more && normal.visibleActions.join() === 'btn-history,btn-check-update',
+            assert(!normal.more && normal.visibleActions.join() === 'btn-history',
                 '容器宽度足够时按顺序展开');
-            assert(zoomed.more, '辅助操作在变窄时进入更多菜单 ' + JSON.stringify(zoomed));
+            // Only one local action remains. Force an overflow independently of the host font.
+            await evaluate(client, `document.querySelector('.settings-secondary-actions').style.setProperty('max-width', '52px', 'important')`);
+            const narrow = await inspect();
+            assert(narrow.more, '辅助操作在变窄时进入更多菜单 ' + JSON.stringify(narrow));
             const menu = await evaluate(client, `(() => {
                 const more = document.querySelector('.settings-secondary-actions .fp-embedded-more');
                 more.focus();
@@ -69,9 +72,10 @@ async function verifySettingsViewport(client, width) {
                 document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
                 const closed = menu.hidden, returned = document.activeElement === more;
                 let received = false;
-                window.checkForUpdate = (force, button) => { received = force && button.id === 'btn-check-update'; };
+                window.showHistoryPanel = () => { received = true; };
                 more.click();
-                menu.querySelector('#btn-check-update').click();
+                menu.querySelector('#btn-history').click();
+                document.querySelector('.settings-secondary-actions').style.removeProperty('max-width');
                 return { ...result, closed, returned, action: received && menu.hidden };
             })()`);
             assert(menu.focused && menu.inside && menu.closed && menu.returned && menu.action, '菜单可见、支持键盘并执行原操作');

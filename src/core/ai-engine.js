@@ -31,920 +31,22 @@ function detectBase64ImageMime(base64Data) {
     return 'image/png';
 }
 
-function isTrustedOfficialEndpoint(endpoint) {
-    if (typeof endpoint !== 'string') return false;
-    if (endpoint === 'https://api.ai.five-plus-one.com/regional/shaoxing/v1/chat/completions') return true;
+function validateModelEndpoint(endpoint) {
+    let url;
     try {
-        const url = new URL(endpoint);
-        return /^[a-z0-9][a-z0-9-]*\.ai\.five-plus-one\.com$/.test(url.hostname)
-            && endpoint === `https://${url.hostname}/v1/chat/completions`;
-    } catch (_) { return false; }
-}
-
-const builtInOfficialEndpoints = [
-    { id: 'primary', name: '主端点', endpoint: SCRIPT_CONFIG.DEFAULT_ENDPOINT },
-    { id: 'hongKong', name: '香港端点', endpoint: 'https://api-hk.ai.five-plus-one.com/v1/chat/completions' },
-    { id: 'shaoxing', name: '绍兴端点', endpoint: 'https://api.ai.five-plus-one.com/regional/shaoxing/v1/chat/completions' },
-    { id: 'backup', name: '上海备用端点', endpoint: SCRIPT_CONFIG.SHANGHAI_ENDPOINT },
-];
-const builtInOfficialRoutes = { revision: 0, defaultEndpointId: 'primary', fallbackEndpointId: 'backup', endpoints: builtInOfficialEndpoints };
-let officialApiRoutes = builtInOfficialRoutes;
-let officialApiRoutesFromLegacyCache = false;
-const officialApiRoutesStorageKey = 'ai-marker-official-api-routes-v3';
-let officialApiRoutingRequest = null;
-let officialApiRoutingChecked = 0;
-let officialApiFallback = null;
-let officialRouteCooldowns = new Map();
-
-function resetOfficialRouteHealth() {
-    officialApiFallback = null;
-    officialRouteCooldowns = new Map();
-}
-
-function markOfficialRouteUnavailable(cooldowns, line) {
-    cooldowns.set(line.endpoint, Date.now() + 60_000);
-    if (cooldowns === officialRouteCooldowns && officialApiFallback?.line === line.id) officialApiFallback = null;
-}
-
-function applyOfficialApiRoutes(value, fromLegacyCache = false) {
-    const { revision, official } = value || {};
-    if (!Number.isSafeInteger(revision) || revision < officialApiRoutes.revision || !official) return false;
-    const upgradesLegacyCache = officialApiRoutesFromLegacyCache && !fromLegacyCache && Array.isArray(official.endpoints);
-    if (revision === officialApiRoutes.revision && !upgradesLegacyCache) return false;
-    let { endpoints, defaultEndpointId, fallbackEndpointId } = official;
-    if (endpoints === undefined) {
-        const legacyUrls = [official.endpoint, official.hongKongEndpoint, official.shaoxingEndpoint, official.backupEndpoint];
-        if (!legacyUrls[0] || !legacyUrls[3]
-            || (legacyUrls[1] !== undefined && legacyUrls[1] !== builtInOfficialEndpoints[1].endpoint)
-            || (legacyUrls[2] !== undefined && legacyUrls[2] !== builtInOfficialEndpoints[2].endpoint)) return false;
-        endpoints = builtInOfficialEndpoints.flatMap((entry, index) => legacyUrls[index] === undefined ? []
-            : [{ ...entry, endpoint: legacyUrls[index], name: entry.id === 'backup' && legacyUrls[index] !== SCRIPT_CONFIG.SHANGHAI_ENDPOINT
-                ? '备用端点' : entry.name }]);
-        defaultEndpointId = 'primary';
-        fallbackEndpointId = 'backup';
+        url = new URL(endpoint);
+    } catch {
+        throw new Error('请填写完整的模型接口地址');
     }
-    if (!Array.isArray(endpoints) || !endpoints.length || endpoints.length > 24) return false;
-    const ids = new Set();
-    const addresses = new Set();
-    const validated = [];
-    for (const entry of endpoints) {
-        const { id, name, endpoint } = entry || {};
-        if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(id) || id === 'default'
-            || typeof name !== 'string' || !name.trim() || name.length > 60 || /[\x00-\x1f\x7f]/.test(name)
-            || !isTrustedOfficialEndpoint(endpoint) || ids.has(id) || addresses.has(endpoint)) return false;
-        ids.add(id);
-        addresses.add(endpoint);
-        validated.push({ id, name: name.trim(), endpoint });
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+        throw new Error('模型接口须为不含登录信息的 HTTP 或 HTTPS 地址');
     }
-    if (!ids.has(defaultEndpointId) || (fallbackEndpointId !== undefined && !ids.has(fallbackEndpointId))) return false;
-    officialApiRoutes = { revision, defaultEndpointId, fallbackEndpointId, endpoints: validated };
-    officialApiRoutesFromLegacyCache = fromLegacyCache && !Array.isArray(official.endpoints);
-    resetOfficialRouteHealth();
-    return true;
-}
-
-function refreshOfficialApiRoutes() {
-    return null;
-}
-
-async function retryConfiguration(read) {
-    for (const delay of [0, 1000, 3000]) {
-        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-        const value = await read();
-        if (value !== undefined) return value;
+    // 旧版配置和导入的自定义端点都不能把答卷发送到已停用的服务。
+    if (/(?:^|\.)five-plus-one\.(?:com|github\.io)\.*$/i.test(url.hostname)) {
+        throw new Error('该服务已停用，请选择 DeepSeek、Kimi 或自定义接口');
     }
+    return url.href;
 }
-
-function requestPublicConfiguration() {
-    return Promise.resolve(undefined);
-}
-
-const MODEL_RECOMMENDATION_KEYS = ['normal', 'trial', 'unattended', 'dualPrimary', 'dualSecondary', 'dualArbitration'];
-const OFFICIAL_MODEL_CACHE = 'ai-marker-official-model-catalog-v1';
-let officialModelCatalog = {
-    revision: 0, defaultModelId: 'aimarker-fast', recommendations: {},
-    models: [{ id: 'aimarker-fast', name: 'aimarker-fast', vision: true, enabled: true, multiplier: 1, multiplierLabel: '1x' }]
-};
-let officialModelRequest = null;
-let officialModelCheckedAt = null;
-let officialModelAccess;
-
-function validModelCatalogLabel(value, limit, optional = false) {
-    return (optional && value === undefined) || (typeof value === 'string' && value.trim().length > 0 &&
-        value === value.trim() && Array.from(value).length <= limit && !/[\u0000-\u001f\u007f-\u009f]/.test(value));
-}
-
-function validateModelWorkflows(workflows, supported, ids) {
-    if (!workflows || typeof workflows !== 'object' || Object.keys(workflows).length !== ids.length) return false;
-    return ids.every(id => {
-        const entry = workflows[id];
-        if (typeof entry?.recommended !== 'boolean' || !supported(entry.primary)) return false;
-        return id === 'dual' ? supported(entry.secondary) && supported(entry.arbitration) :
-            entry.secondary === undefined && entry.arbitration === undefined;
-    });
-}
-
-function applyOfficialModelCatalog(catalog) {
-    const { revision, defaultModelId, multiplierNote, recommendations, workflows, workflowTypes, models } = catalog || {};
-    if (!Number.isSafeInteger(revision) || revision <= officialModelCatalog.revision ||
-        !validModelCatalogLabel(multiplierNote, 180) || !Array.isArray(models) || !models.length || models.length > 40) return false;
-    const validated = new Map();
-    for (const model of models) {
-        const { id, name, family, summary, vision, enabled, multiplier, multiplierLabel, priceHint, defaultReasoning } = model || {};
-        if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/\-]{0,95}$/.test(id) || validated.has(id) ||
-            !validModelCatalogLabel(name, 60) || !validModelCatalogLabel(family, 60) || !validModelCatalogLabel(summary, 150) ||
-            !validModelCatalogLabel(multiplierLabel, 30) || !validModelCatalogLabel(priceHint, 40, true) ||
-            typeof vision !== 'boolean' || typeof enabled !== 'boolean' ||
-            !Number.isFinite(multiplier) || multiplier <= 0 || multiplier > 1000 ||
-            (id === 'aimarker-fast' && multiplier !== 1) ||
-            (defaultReasoning !== undefined && !['minimal', 'low', 'medium', 'high'].includes(defaultReasoning))) return false;
-        validated.set(id, { id, name, family, summary, vision, enabled, multiplier, multiplierLabel, priceHint, defaultReasoning });
-    }
-    const supported = id => validated.get(id)?.enabled && validated.get(id)?.vision;
-    if (!supported(defaultModelId) || !recommendations || Object.keys(recommendations).length !== MODEL_RECOMMENDATION_KEYS.length ||
-        MODEL_RECOMMENDATION_KEYS.some(role => !supported(recommendations[role]))) return false;
-    if (workflows !== undefined && !validateModelWorkflows(workflows, supported, ['fast', 'normal', 'dual'])) return false;
-    if (workflowTypes !== undefined && !validateModelWorkflows(workflowTypes, supported, ['single', 'dual'])) return false;
-    officialModelCatalog = {
-        revision, defaultModelId, multiplierNote, recommendations: Object.fromEntries(MODEL_RECOMMENDATION_KEYS.map(role => [role, recommendations[role]])),
-        workflows, workflowTypes, models: [...validated.values()]
-    };
-    return true;
-}
-
-function readOfficialModelCache() {
-    try { applyOfficialModelCatalog(GM_getValue(OFFICIAL_MODEL_CACHE)); }
-    catch (_) { /* 继续使用当前目录。 */ }
-    return officialModelCatalog;
-}
-
-function refreshOfficialModelCatalog() {
-    return null;
-}
-
-let configurationRefreshStarted = false;
-function startConfigurationRefresh() {
-    configurationRefreshStarted = true;
-}
-
-function refreshOfficialModelAccess() {
-    officialModelAccess = undefined;
-    return null;
-}
-
-function quickModelChoices(providerName) {
-    const provider = ProviderManager.getProvider(providerName);
-    const official = providerName === '5plus1官方' && isOfficialModelProvider(provider);
-    if (official) {
-        const catalog = readOfficialModelCache();
-        void refreshOfficialModelCatalog();
-        void refreshOfficialModelAccess();
-        const permission = officialModelAccess?.ids;
-        return { official, catalog, permission, checkingPermission: Boolean(officialModelAccess?.request && !permission),
-            models: catalog.models.filter(model => model.enabled && model.vision && (!permission || permission.has(model.id))) };
-    }
-    return { official: false, models: Object.entries(provider?.models || {}).map(([id, info]) => ({ id, name: info?.label || id })) };
-}
-
-function builtinWorkflowType(workflow) {
-    if (!workflow?.isBuiltin) return null;
-    if (workflow.dualEval?.enabled) return workflow.id === 'dual' ? 'dual' : null;
-    return workflow.id === 'fast' || workflow.id === 'normal' ? 'single' : null;
-}
-
-function catalogWorkflowType(catalog, type) {
-    if (!catalog || !type) return null;
-    return catalog.workflowTypes?.[type] || catalog.workflows?.[type === 'single' ? 'fast' : type];
-}
-
-function getGradingModelChoice(workflow, preferences, mode, role) {
-    const original = role === 'primary' ? workflow?.model : workflow?.dualEval?.[role];
-    if (!original?.provider) return null;
-    const choices = quickModelChoices(original.provider);
-    const { catalog, models } = choices;
-    const recommendationKey = workflow.dualEval?.enabled ? {
-        primary: 'dualPrimary', secondary: 'dualSecondary', arbitration: 'dualArbitration'
-    }[role] : mode;
-    const workflowType = builtinWorkflowType(workflow);
-    const workflowRecommendation = catalogWorkflowType(catalog, workflowType)?.[role];
-    const preferredRecommendation = workflowRecommendation || catalog?.recommendations[recommendationKey] || catalog?.defaultModelId;
-    const recommended = [preferredRecommendation, catalog?.defaultModelId].find(id => models.some(model => model.id === id))
-        || (choices.official ? models[0]?.id : undefined);
-    const byWorkflow = preferences?.byWorkflow || {};
-    const workflowPreferences = Object.hasOwn(byWorkflow, workflow.id) ? byWorkflow[workflow.id] :
-        (preferences?.workflowId === workflow.id ? preferences : null);
-    const selected = !original.explicit && workflowPreferences?.[role]?.provider === original.provider ? workflowPreferences[role].model : null;
-    const preferred = selected ? models.find(model => model.id === selected) : null;
-    const originalCatalogModel = catalog?.models.find(model => model.id === original.model);
-    const permissionFallback = choices.permission && !choices.permission.has(selected || original.model);
-    const fallback = !!(choices.official && (permissionFallback || (selected && !preferred) ||
-        (originalCatalogModel && !originalCatalogModel.enabled) || (original.explicit && !originalCatalogModel)));
-    // Preserve the configured model in presets that used the original normal workflow.
-    const followsRecommendation = workflowType !== 'single' || workflow.id !== 'normal';
-    const defaults = followsRecommendation && workflowRecommendation
-        ? Object.values(WorkflowManager._getDefault().workflows).find(entry => entry.id === workflow.id) : null;
-    const defaultModel = role === 'primary' ? defaults?.model : defaults?.dualEval?.[role];
-    const useRecommendation = !original.explicit && workflowRecommendation && original.model !== recommended && original.model === defaultModel?.model;
-    const effective = preferred || ((fallback || useRecommendation) ? models.find(model => model.id === recommended) : null);
-    const model = !effective ? original : { ...original, model: effective.id,
-        reasoningEffort: effective.id === original.model ? original.reasoningEffort || effective.defaultReasoning : effective.defaultReasoning };
-    return { ...choices, original, model, recommended, fallback, permissionFallback };
-}
-
-function getOfficialApiLine(provider) {
-    if (typeof provider?.endpointLine === 'string' && provider.endpointLine
-        && isTrustedOfficialEndpoint(provider.endpoint)) return provider.endpointLine;
-    const endpoint = provider?.endpoint;
-    if (endpoint === SCRIPT_CONFIG.DEFAULT_ENDPOINT) return 'default';
-    return officialApiRoutes.endpoints.find(line => line.endpoint === endpoint)?.id
-        || builtInOfficialEndpoints.find(line => line.endpoint === endpoint)?.id || '';
-}
-
-function isOfficialModelProvider(provider) {
-    return !!getOfficialApiLine(provider);
-}
-
-function resolveOfficialApiLine(id, routes = officialApiRoutes) {
-    return routes.endpoints.find(line => line.id === id)
-        || routes.endpoints.find(line => line.id === routes.defaultEndpointId);
-}
-
-function getOfficialApiEndpoint(id) {
-    return resolveOfficialApiLine(id).endpoint;
-}
-
-function getOfficialApiFallback(line, routes) {
-    const fallbackId = routes.fallbackEndpointId === line.id ? routes.defaultEndpointId : routes.fallbackEndpointId;
-    return routes.endpoints.find(entry => entry.id === fallbackId && entry.id !== line.id);
-}
-
-const OFFICIAL_ROUTE_TEST_TIMEOUTS_MS = [15_000, 30_000, 60_000, 120_000, 240_000];
-const OFFICIAL_ROUTE_TEST_RETRY_DELAY_MS = 1_000;
-
-function checkOfficialApiConnection(endpoint, apiKey, signal) {
-    return Promise.resolve(signal?.aborted ? 'cancelled' : 'network');
-}
-
-async function verifyOfficialApiKey(apiKey, { endpoint, line, signal, onRetry, onFallback } = {}) {
-    await refreshOfficialApiRoutes();
-    const selection = line || getOfficialApiLine({ endpoint }) || 'default';
-    const routes = officialApiRoutes;
-    const cooldowns = officialRouteCooldowns;
-    const preferred = resolveOfficialApiLine(selection, routes);
-    const verify = async (target, timeoutMs) => {
-        const reason = await checkOfficialApiConnection(target.endpoint, apiKey, signal, timeoutMs);
-        if (reason === 'route-unavailable') {
-            markOfficialRouteUnavailable(cooldowns, target);
-            return { success: false, reason: 'busy', routeUnavailable: true };
-        }
-        return reason === 'connected' ? { success: true, endpoint: target.endpoint, line: target.id,
-            selection: routes.endpoints.some(entry => entry.id === selection) ? selection : 'default',
-            preferred: preferred.id, revision: routes.revision } : { success: false, reason };
-    };
-    const transientReasons = ['busy', 'timeout', 'network'];
-    const failures = new Set();
-    const fallback = getOfficialApiFallback(preferred, routes);
-    let target = preferred;
-    let consecutiveNetworkErrors = 0;
-    for (const [attempt, timeoutMs] of OFFICIAL_ROUTE_TEST_TIMEOUTS_MS.entries()) {
-        const result = await verify(target, timeoutMs);
-        if (!transientReasons.includes(result.reason)) return result;
-        failures.add(result.reason);
-        if (result.routeUnavailable) break;
-        if (result.reason === 'network' && target === fallback) break;
-        if (attempt === OFFICIAL_ROUTE_TEST_TIMEOUTS_MS.length - 1) break;
-        consecutiveNetworkErrors = result.reason === 'network' ? consecutiveNetworkErrors + 1 : 0;
-        if (fallback && target === preferred && consecutiveNetworkErrors >= 2) {
-            target = fallback;
-            onFallback?.();
-            continue;
-        }
-        onRetry?.();
-        try {
-            await abortableGradingDelay(OFFICIAL_ROUTE_TEST_RETRY_DELAY_MS * 2 ** attempt, signal);
-        } catch (_) {
-            return { success: false, reason: 'cancelled' };
-        }
-    }
-    if (signal?.aborted) return { success: false, reason: 'cancelled' };
-    if (fallback && target === preferred) {
-        onFallback?.();
-        const result = await verify(fallback, OFFICIAL_ROUTE_TEST_TIMEOUTS_MS[1]);
-        if (!transientReasons.includes(result.reason)) return result;
-        failures.add(result.reason);
-    }
-    return { success: false, reason: transientReasons.find(reason => failures.has(reason)) };
-}
-
-function rememberVerifiedOfficialRoute(result) {
-    if (!result.success || result.revision !== officialApiRoutes.revision) return;
-    officialRouteCooldowns.delete(result.endpoint);
-    officialApiFallback = result.line === result.preferred ? null
-        : { preferred: result.preferred, line: result.line, expires: Date.now() + 300000 };
-}
-
-function isProviderDataValid(data) {
-    const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
-    return record(data?.providers) && Object.values(data.providers).every(provider => record(provider) &&
-        (provider.models === undefined || record(provider.models)));
-}
-
-function isWorkflowDataValid(data) {
-    const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
-    return record(data?.workflows) && Object.values(data.workflows).every(record);
-}
-
-// ========== 供应商管理器 ==========
-const ProviderManager = {
-    data: null,
-    init() {
-        this._writeDisabled = false;
-        this._storageBaseline = null;
-        if (typeof configurationImportRecoveryBlocked !== 'undefined' && configurationImportRecoveryBlocked) { this._enterReadOnly(null); return; }
-        let raw = null;
-        try {
-            raw = GM_getValue('ai-grading-providers-v2');
-        } catch (e) {
-            console.error('❌ ProviderManager init 读取失败，进入只读降级:', e);
-            this._enterReadOnly(null);
-            return;
-        }
-        if (raw) {
-            try {
-                this.data = JSON.parse(raw);
-                if (!isProviderDataValid(this.data)) throw new Error('供应商数据格式不正确');
-                this._storageBaseline = JSON.parse(raw);
-            } catch (e) {
-                // 解析失败：救原始字节 + 只读降级，绝不覆写清空（#293）
-                this._enterReadOnly(raw, e);
-                return;
-            }
-            // 迁移隔离（#293）：失败保留已加载数据
-            try {
-                this._migrateProviders();
-            } catch (e) {
-                console.error('[providers] 迁移失败（保留原数据继续）:', e);
-            }
-        } else {
-            // 尝试迁移旧格式
-            try {
-                const oldSaved = GM_getValue('ai-grading-providers');
-                this.data = oldSaved ? this._migrateFromV1(JSON.parse(oldSaved)) : this._getDefault();
-                this._migrateProviders();
-            } catch (e) {
-                this._enterReadOnly(null, e);
-                return;
-            }
-            saveInitialConfiguration(this, '供应商');
-        }
-    },
-    // 只读降级（#293）：禁止保存覆写；原始字节存 rescue 键供恢复
-    _enterReadOnly(raw, err) {
-        if (err) console.error('❌ ProviderManager 数据解析失败，进入只读降级:', err);
-        try { if (raw != null) GM_setValue('ai-grading-providers-v2-rescue', String(raw)); } catch (_) {}
-        this.data = this._getDefault();
-        this._degradedBase = JSON.parse(JSON.stringify(this.data));
-        this._writeDisabled = true;
-    },
-    _migrateProviders() {
-        let changed = false;
-        const defaults = this._getDefault();
-
-        // 自动移除旧版残留的「5plus1官方」内置供应商
-        if (Object.prototype.hasOwnProperty.call(this.data.providers, '5plus1官方')) {
-            delete this.data.providers['5plus1官方'];
-            changed = true;
-        }
-        if (Object.keys(this.data.providers).length === 0) {
-            this.data.providers = JSON.parse(JSON.stringify(defaults.providers));
-            this.data._seededDeepSeekKimiV1 = true;
-            changed = true;
-        }
-        // 自动修正已有供应商未填写 /chat/completions 路径的根域名 URL（防止 HTTP 404）
-        for (const p of Object.values(this.data.providers)) {
-            if (p && typeof p.endpoint === 'string' && p.endpoint.trim()) {
-                const normalized = normalizeChatCompletionsEndpoint(p.endpoint);
-                if (normalized !== p.endpoint) {
-                    p.endpoint = normalized;
-                    changed = true;
-                }
-            }
-        }
-        // 为老配置一次性补充 DeepSeek 与 Kimi 预设供应商（若此前把 DeepSeek Key 填在 OpenAI兼容 中则自动同步过来）
-        if (!this.data._seededDeepSeekKimiV1) {
-            for (const presetKey of ['DeepSeek', 'Kimi']) {
-                if (!this.data.providers[presetKey] && defaults.providers[presetKey]) {
-                    const cloned = JSON.parse(JSON.stringify(defaults.providers[presetKey]));
-                    if (presetKey === 'DeepSeek') {
-                        const existingDs = Object.values(this.data.providers).find(
-                            p => typeof p?.endpoint === 'string' && p.endpoint.includes('api.deepseek.com') && p.apiKey?.trim()
-                        );
-                        if (existingDs) cloned.apiKey = existingDs.apiKey;
-                    } else if (presetKey === 'Kimi') {
-                        const existingKimi = Object.values(this.data.providers).find(
-                            p => typeof p?.endpoint === 'string' && /api\.moonshot\.(?:cn|ai)/.test(p.endpoint) && p.apiKey?.trim()
-                        );
-                        if (existingKimi) cloned.apiKey = existingKimi.apiKey;
-                    }
-                    this.data.providers[presetKey] = cloned;
-                }
-            }
-            // 将 DeepSeek、Kimi 排在供应商下拉列表最前面
-            const ordered = {};
-            for (const k of ['DeepSeek', 'Kimi', ...Object.keys(this.data.providers)]) {
-                if (this.data.providers[k] && !Object.prototype.hasOwnProperty.call(ordered, k)) {
-                    ordered[k] = this.data.providers[k];
-                }
-            }
-            this.data.providers = ordered;
-            this.data._seededDeepSeekKimiV1 = true;
-            changed = true;
-        }
-        if (!this.data.providers[this.data.activeProvider]) {
-            this.data.activeProvider = Object.keys(this.data.providers)[0];
-            const firstModels = Object.keys(this.data.providers[this.data.activeProvider]?.models || {});
-            this.data.activeModel = firstModels[0] || '';
-            changed = true;
-        }
-
-        if (changed) {
-            saveInitialConfiguration(this, '供应商');
-        }
-    },
-    _getDefault() {
-        return {
-            providers: {
-                "DeepSeek": {
-                    endpoint: "https://api.deepseek.com/chat/completions",
-                    apiKey: "",
-                    models: {
-                        "deepseek-flash": { label: "DeepSeek Flash", tags: ["视觉", "推荐"] }
-                    }
-                },
-                "Kimi": {
-                    endpoint: "https://api.moonshot.cn/v1/chat/completions",
-                    apiKey: "",
-                    models: {
-                        "kimi-k3": { label: "Kimi K3", tags: ["视觉", "轻量"] },
-                        "kimi-k3.1-pro": { label: "Kimi K3.1 Pro", tags: ["视觉", "专业"] },
-                        "kimi-k2.5": { label: "Kimi K2.5", tags: ["视觉"] }
-                    }
-                },
-                "OpenAI兼容": {
-                    endpoint: "https://api.openai.com/v1/chat/completions",
-                    apiKey: "",
-                    models: {
-                        "gpt-4o-mini": { label: "GPT-4o Mini", tags: ["轻量"] },
-                        "gpt-4o": { label: "GPT-4o", tags: ["专业"] }
-                    }
-                }
-            },
-            activeProvider: "DeepSeek",
-            activeModel: "deepseek-flash",
-            _seededDeepSeekKimiV1: true
-        };
-    },
-    _migrateFromV1(oldData) {
-        const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
-        if (!record(oldData?.list) || Object.values(oldData.list).some(value => !record(value))) throw new Error('旧供应商数据格式不正确');
-        const newData = this._getDefault();
-        if (Object.hasOwn(oldData.list, '火山引擎')) {
-            newData.providers['火山引擎'] = {
-                endpoint: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-                apiKey: '',
-                models: {
-                    'doubao-seed-2-0-lite-260428': { label: '豆包 Seed Lite', tags: ['轻量'] },
-                    'doubao-seed-2-0-pro-260215': { label: '豆包 Seed Pro', tags: ['专业'] },
-                },
-            };
-        }
-        if (oldData.list) {
-            for (const [name, config] of Object.entries(oldData.list)) {
-                if (!newData.providers[name]) {
-                    newData.providers[name] = {
-                        endpoint: config.endpoint || '',
-                        apiKey: config.apiKey || '',
-                        models: {}
-                    };
-                }
-                newData.providers[name].endpoint = config.endpoint || newData.providers[name].endpoint;
-                newData.providers[name].apiKey = config.apiKey || '';
-                if (config.model) {
-                    newData.providers[name].models[config.model] = { label: config.model, tags: [] };
-                }
-            }
-        }
-        if (oldData.active && newData.providers[oldData.active]) {
-            newData.activeProvider = oldData.active;
-            const provider = newData.providers[oldData.active];
-            const modelKeys = Object.keys(provider.models);
-            newData.activeModel = oldData.list?.[oldData.active]?.model || modelKeys[0] || '';
-        }
-        console.log('[ProviderManager] 已从 v1 格式迁移');
-        return newData;
-    },
-    save() {
-        if (typeof configurationImportRecoveryBlocked !== 'undefined' && configurationImportRecoveryBlocked) return false;
-        if (this._writeDisabled) {
-            // 惰性探活：读取恢复后合并原数据与保护期编辑（与 preset 对齐）。
-            try {
-                const probe = GM_getValue('ai-grading-providers-v2');
-                const recovered = probe ? JSON.parse(probe) : null;
-                if (isProviderDataValid(recovered)) {
-                    this._storageBaseline = JSON.parse(probe);
-                    this.data = mergeRecoveredData(recovered, this.data, this._degradedBase);
-                    this._writeDisabled = false;
-                    if (typeof showToast === 'function') showToast('供应商配置存储已恢复，请再次点击保存');
-                    return false;
-                }
-            } catch (_) { /* 维持降级 */ }
-            console.error('[providers] 存储处于只读降级，跳过保存以保护原数据（#293）');
-            if (typeof showToast === 'function') showToast('⚠️ 供应商配置存储异常：本次修改未保存（原数据已保护）');
-            return false;
-        }
-        return saveConfigurationEdits(this, 'ai-grading-providers-v2', '供应商', isProviderDataValid, ['activeProvider', 'activeModel']);
-    },
-    getProvider(name) {
-        return Object.prototype.hasOwnProperty.call(this.data.providers, name) ? this.data.providers[name] : null;
-    },
-    saveOfficialConnection(endpoint, apiKey) {
-        const provider = this.getProvider('5plus1官方');
-        if (!provider) return false;
-        const previous = { endpoint: provider.endpoint, endpointLine: provider.endpointLine, apiKey: provider.apiKey };
-        const endpointLine = endpoint === 'default' || officialApiRoutes.endpoints.some(line => line.id === endpoint)
-            ? endpoint : getOfficialApiLine({ endpoint });
-        if (endpointLine !== 'default' && !officialApiRoutes.endpoints.some(line => line.id === endpointLine)) return false;
-        const connection = { endpoint: getOfficialApiEndpoint(endpointLine), endpointLine, apiKey: apiKey ?? previous.apiKey };
-        Object.assign(provider, connection);
-        try {
-            if (this.save() !== false) { resetOfficialRouteHealth(); return true; }
-        } catch (_) { /* 保留已保存的连接。 */ }
-        const current = this.getProvider('5plus1官方');
-        const saved = current === provider ? previous : this._storageBaseline?.providers?.['5plus1官方'] || previous;
-        if (current?.endpoint === connection.endpoint) current.endpoint = saved.endpoint;
-        if (current?.endpointLine === connection.endpointLine) {
-            if (saved.endpointLine) current.endpointLine = saved.endpointLine;
-            else delete current.endpointLine;
-        }
-        if (apiKey !== undefined && current?.apiKey === connection.apiKey) current.apiKey = saved.apiKey;
-        return false;
-    },
-    getCurrentProvider() {
-        return this.data.providers[this.data.activeProvider] || {};
-    },
-    getCurrentModel() {
-        const provider = this.getCurrentProvider();
-        return provider.models?.[this.data.activeModel] || {};
-    },
-    getCurrentEndpoint() {
-        const provider = this.getCurrentProvider();
-        const line = this.data.activeProvider === '5plus1官方' ? getOfficialApiLine(provider) : '';
-        return line ? getOfficialApiEndpoint(line) : provider.endpoint || SCRIPT_CONFIG.DEFAULT_ENDPOINT;
-    },
-    getCurrentApiKey() {
-        return this.getCurrentProvider().apiKey || '';
-    },
-    getCredentialConfig(providerName) {
-        const provider = this.getProvider(providerName);
-        const account = providerName === '5plus1官方' && getOfficialApiLine(provider) &&
-            typeof markerManagedAccount === 'function' ? markerManagedAccount() : null;
-        return account ? { apiKey: '', officialAccountId: account.accountId } : { apiKey: provider?.apiKey || '' };
-    },
-    hasApiKey(providerName) {
-        const credentials = this.getCredentialConfig(providerName);
-        return Boolean(credentials.apiKey);
-    },
-    hasAnyConfiguredProvider() {
-        return Object.values(this.data?.providers || {}).some(p => Boolean(p?.apiKey?.trim() && p?.endpoint?.trim()));
-    },
-    getCurrentModelId() {
-        return this.data.activeModel || '';
-    },
-    // 获取完整调用配置
-    getCallConfig(providerName, modelId) {
-        const provider = this.getProvider(providerName);
-        if (!provider || !modelId) return null;
-        const officialApiLine = providerName === '5plus1官方' ? getOfficialApiLine(provider) : '';
-        const catalogModel = officialApiLine && readOfficialModelCache().models.find(model => model.id === modelId);
-        if (catalogModel ? !catalogModel.enabled : !Object.hasOwn(provider.models || {}, modelId)) return null;
-        return {
-            provider: providerName,
-            endpoint: officialApiLine ? getOfficialApiEndpoint(officialApiLine) : provider.endpoint,
-            officialApiLine,
-            ...this.getCredentialConfig(providerName),
-            model: modelId
-        };
-    },
-    // 添加供应商
-    addProvider(name, config) {
-        this.data.providers[name] = {
-            endpoint: config.endpoint || '',
-            apiKey: config.apiKey || '',
-            models: config.models || {}
-        };
-        return this.save();
-    },
-    // 删除供应商
-    deleteProvider(name) {
-        const provider = this.data.providers[name];
-        if (!provider) return false;
-        if (provider.isBuiltin) {
-            console.warn('⚠️ 不能删除内置供应商');
-            return false;
-        }
-        if (Object.keys(this.data.providers).length <= 1) return false;
-        delete this.data.providers[name];
-        if (this.data.activeProvider === name) {
-            this.data.activeProvider = Object.keys(this.data.providers)[0];
-            const provider = this.getCurrentProvider();
-            const modelKeys = Object.keys(provider.models || {});
-            this.data.activeModel = modelKeys[0] || '';
-        }
-        return this.save();
-    },
-    // 添加模型
-    addModel(providerName, modelId, label, tags) {
-        const provider = this.data.providers[providerName];
-        if (!provider) return false;
-        provider.models[modelId] = { label: label || modelId, tags: tags || [] };
-        return this.save();
-    },
-    // 删除模型
-    deleteModel(providerName, modelId) {
-        const provider = this.data.providers[providerName];
-        if (!provider || !provider.models[modelId]) return false;
-        // 内置模型不允许删除
-        if (provider.models[modelId].isBuiltin) {
-            console.warn('⚠️ 不能删除内置模型');
-            return false;
-        }
-        if (Object.keys(provider.models).length <= 1) return false;
-        delete provider.models[modelId];
-        if (this.data.activeProvider === providerName && this.data.activeModel === modelId) {
-            this.data.activeModel = Object.keys(provider.models)[0] || '';
-        }
-        return this.save();
-    },
-    // 设置当前活跃
-    setActive(providerName, modelId) {
-        if (this.data.providers[providerName]) {
-            this.data.activeProvider = providerName;
-            if (modelId && this.data.providers[providerName].models[modelId]) {
-                this.data.activeModel = modelId;
-            }
-            return this.save();
-        }
-    }
-};
-ProviderManager.init();
-
-// ========== 工作流管理器 ==========
-const WorkflowManager = {
-    data: null,
-    init() {
-        this._writeDisabled = false;
-        this._storageBaseline = null;
-        if (typeof configurationImportRecoveryBlocked !== 'undefined' && configurationImportRecoveryBlocked) { this._enterReadOnly(null); return; }
-        let raw = null;
-        try {
-            raw = GM_getValue('ai-grading-workflows');
-        } catch (e) {
-            console.error('❌ WorkflowManager init 读取失败，进入只读降级:', e);
-            this._enterReadOnly(null);
-            return;
-        }
-        if (raw) {
-            try {
-                this.data = JSON.parse(raw);
-                if (!isWorkflowDataValid(this.data)) throw new Error('工作流数据格式不正确');
-                this._storageBaseline = JSON.parse(raw);
-            } catch (e) {
-                this._enterReadOnly(raw, e);
-                return;
-            }
-            try {
-                this._migrateWorkflows();
-            } catch (e) {
-                console.error('[workflows] 迁移失败（保留原数据继续）:', e);
-            }
-        } else {
-            this.data = this._getDefault();
-            saveInitialConfiguration(this, '工作流');
-        }
-    },
-    // 只读降级（#293）：禁止保存覆写；原始字节存 rescue 键供恢复
-    _enterReadOnly(raw, err) {
-        if (err) console.error('❌ WorkflowManager 数据解析失败，进入只读降级:', err);
-        try { if (raw != null) GM_setValue('ai-grading-workflows-rescue', String(raw)); } catch (_) {}
-        this.data = this._getDefault();
-        this._degradedBase = JSON.parse(JSON.stringify(this.data));
-        this._writeDisabled = true;
-    },
-    _migrateWorkflows(providerMap = ProviderManager.data.providers) {
-        let changed = false;
-        const defaults = this._getDefault();
-        const currentVersion = SCRIPT_CONFIG.VERSION;
-        const lastMigratedVersion = this.data._migratedVersion || '';
-
-        // 仅在版本升级时重置内置工作流的模型配置，避免覆盖用户手动修改
-        const shouldMigrateDefaults = lastMigratedVersion !== currentVersion;
-
-        for (const [name, wf] of Object.entries(defaults.workflows)) {
-            if (!this.data.workflows[name]) { this.data.workflows[name] = wf; changed = true; }
-        }
-        const fallbackProvider = providerMap['DeepSeek'] ? 'DeepSeek' : (providerMap['OpenAI兼容'] ? 'OpenAI兼容' : (Object.keys(providerMap)[0] || 'DeepSeek'));
-        const fallbackModels = Object.keys(providerMap[fallbackProvider]?.models || {});
-        const fallbackFastModel = fallbackModels[0] || 'deepseek-flash';
-        const fallbackProModel = fallbackModels[1] || fallbackFastModel;
-        for (const [name, wf] of Object.entries(this.data.workflows)) {
-            for (const [idx, model] of [wf.model, wf.dualEval?.secondary, wf.dualEval?.arbitration].entries()) {
-                if (model && (model.provider === '5plus1官方' || !providerMap[model.provider])) {
-                    model.provider = fallbackProvider;
-                    if (!providerMap[fallbackProvider]?.models?.[model.model]) {
-                        model.model = idx === 2 ? fallbackProModel : fallbackFastModel;
-                    }
-                    changed = true;
-                }
-            }
-            if (wf.isBuiltin && defaults.workflows[name]) {
-                const defaultWf = defaults.workflows[name];
-                // 迁移 reasoningEffort 字段（始终执行，因为旧数据可能缺少此字段）
-                if (wf.model && defaultWf.model && wf.model.reasoningEffort === undefined) {
-                    wf.model.reasoningEffort = defaultWf.model.reasoningEffort || '';
-                    changed = true;
-                }
-                // 仅在版本升级时补充缺失字段，不覆盖用户已修改的配置
-                if (shouldMigrateDefaults) {
-                    // 模型配置：仅补充缺失字段，不整体替换（用户可自定义 provider/model）
-                    if (wf.model && defaultWf.model) {
-                        for (const k of Object.keys(defaultWf.model)) {
-                            if (wf.model[k] === undefined) {
-                                wf.model[k] = defaultWf.model[k];
-                                changed = true;
-                            }
-                        }
-                    }
-                    // 双评配置：仅补充新增字段，不覆盖用户已修改的值（如 threshold）
-                    if (defaultWf.dualEval && wf.dualEval) {
-                        for (const key of Object.keys(defaultWf.dualEval)) {
-                            if (wf.dualEval[key] === undefined) {
-                                wf.dualEval[key] = defaultWf.dualEval[key];
-                                changed = true;
-                            }
-                        }
-                        // secondary/arbitration 子对象：只填缺失字段，不整体替换
-                        for (const subKey of ['secondary', 'arbitration']) {
-                            if (defaultWf.dualEval[subKey] && wf.dualEval[subKey]) {
-                                for (const k of Object.keys(defaultWf.dualEval[subKey])) {
-                                    if (wf.dualEval[subKey][k] === undefined) {
-                                        wf.dualEval[subKey][k] = defaultWf.dualEval[subKey][k];
-                                        changed = true;
-                                    }
-                                }
-                            } else if (defaultWf.dualEval[subKey] && !wf.dualEval[subKey]) {
-                                wf.dualEval[subKey] = defaultWf.dualEval[subKey];
-                                changed = true;
-                            }
-                        }
-                    } else if (defaultWf.dualEval && !wf.dualEval) {
-                        wf.dualEval = defaultWf.dualEval;
-                        changed = true;
-                    }
-                }
-            }
-        }
-        if (changed || shouldMigrateDefaults) {
-            this.data._migratedVersion = currentVersion;
-            console.log('[WorkflowManager] 已迁移内置工作流配置');
-            saveInitialConfiguration(this, '工作流');
-        }
-    },
-    _getDefault() {
-        return {
-            workflows: {
-                "快速批改(推荐)": {
-                    id: "fast",
-                    description: "单个模型快速评分，适合大多数日常题型",
-                    model: { provider: "DeepSeek", model: "deepseek-flash", reasoningEffort: "" },
-                    dualEval: null,
-                    isBuiltin: true
-                },
-                "普通批改": {
-                    id: "normal",
-                    description: "使用高精度单模型评分",
-                    model: { provider: "Kimi", model: "kimi-k3.1-pro", reasoningEffort: "" },
-                    dualEval: null,
-                    isBuiltin: true
-                },
-                "双评模式(高精度)": {
-                    id: "dual",
-                    description: "双模型独立评分（DeepSeek + Kimi），分差超阈值自动仲裁",
-                    model: { provider: "DeepSeek", model: "deepseek-flash", reasoningEffort: "" },
-                    dualEval: {
-                        enabled: true,
-                        secondary: { provider: "Kimi", model: "kimi-k3", reasoningEffort: "" },
-                        arbitration: { provider: "Kimi", model: "kimi-k3.1-pro", reasoningEffort: "" },
-                        threshold: 2,
-                        mergeMode: "round"
-                    },
-                    isBuiltin: true
-                }
-            },
-            activeWorkflow: "fast"
-        };
-    },
-    save() {
-        if (typeof configurationImportRecoveryBlocked !== 'undefined' && configurationImportRecoveryBlocked) return false;
-        if (this._writeDisabled) {
-            // 惰性探活：读取恢复后合并原数据与保护期编辑（与 preset 对齐）。
-            try {
-                const probe = GM_getValue('ai-grading-workflows');
-                const recovered = probe ? JSON.parse(probe) : null;
-                if (isWorkflowDataValid(recovered)) {
-                    this._storageBaseline = JSON.parse(probe);
-                    this.data = mergeRecoveredData(recovered, this.data, this._degradedBase);
-                    this._writeDisabled = false;
-                    if (typeof showToast === 'function') showToast('工作流配置存储已恢复，请再次点击保存');
-                    return false;
-                }
-            } catch (_) { /* 维持降级 */ }
-            console.error('[workflows] 存储处于只读降级，跳过保存以保护原数据（#293）');
-            if (typeof showToast === 'function') showToast('⚠️ 工作流配置存储异常：本次修改未保存（原数据已保护）');
-            return false;
-        }
-        return saveConfigurationEdits(this, 'ai-grading-workflows', '工作流', isWorkflowDataValid, ['activeWorkflow']);
-    },
-    getWorkflow(id) {
-        // 按 id 查找
-        for (const [name, wf] of Object.entries(this.data.workflows)) {
-            if (wf.id === id) return { ...wf, name };
-        }
-        // 按名称查找（兼容）
-        if (this.data.workflows[id]) {
-            return { ...this.data.workflows[id], name: id };
-        }
-        return null;
-    },
-    getActiveWorkflow() {
-        return this.getWorkflow(this.data.activeWorkflow) || this.getWorkflow('fast');
-    },
-    getWorkflowModelConfig(workflowId, wf = this.getWorkflow(workflowId)) {
-        if (!wf || !wf.model) return null;
-        const callConfig = ProviderManager.getCallConfig(wf.model.provider, wf.model.model);
-        if (callConfig && wf.model.reasoningEffort) {
-            callConfig.reasoningEffort = wf.model.reasoningEffort;
-        }
-        if (callConfig) {
-            callConfig.outputLimitEnabled = wf.outputLimitEnabled !== false;
-            callConfig.maxOutputTokens = wf.maxOutputTokens || 2048;
-        }
-        return callConfig;
-    },
-    setActive(id) {
-        this.data.activeWorkflow = id;
-        return this.save();
-    },
-    addWorkflow(name, config) {
-        this.data.workflows[name] = {
-            id: config.id || name.toLowerCase().replace(/\s+/g, '-'),
-            description: config.description || '',
-            model: config.model || { provider: "", model: "", reasoningEffort: "" },
-            dualEval: config.dualEval || null,
-            isBuiltin: false
-        };
-        return this.save();
-    },
-    updateWorkflow(name, config) {
-        if (!Object.hasOwn(this.data.workflows, name)) return false;
-        const previous = this.data.workflows[name];
-        const next = { ...previous, ...config };
-        this.data.workflows[name] = next;
-        try {
-            if (this.save() === true) return true;
-        } catch (error) {
-            if (this.data.workflows[name] === next) this.data.workflows[name] = previous;
-            throw error;
-        }
-        if (this.data.workflows[name] === next) this.data.workflows[name] = previous;
-        return false;
-    },
-    deleteWorkflow(name) {
-        const wf = this.data.workflows[name];
-        if (!wf || wf.isBuiltin) return false;
-        delete this.data.workflows[name];
-        if (this.data.activeWorkflow === (wf.id || name)) {
-            this.data.activeWorkflow = 'fast';
-        }
-        return this.save();
-    },
-    // 获取所有工作流列表
-    getAll() {
-        return Object.entries(this.data.workflows).map(([name, wf]) => ({
-            ...wf, name
-        }));
-    }
-};
-WorkflowManager.init();
 
 // ========== 废图闸（工单①：图片进 AI 请求前的尺寸护栏）==========
 // 实测事故：取图链把 942×4 的裁剪残片发给 API，触发
@@ -1050,26 +152,6 @@ function isBillingLimitError(status, code) {
         'insufficient_quota', 'billing_hard_limit_reached'].includes(code);
 }
 
-function officialResponseId(response) {
-    const headers = response?.responseHeaders;
-    return typeof headers === 'string' ? /^x-oneapi-request-id:[ \t]*([0-9a-z_-]{1,96})[ \t]*\r?$/im.exec(headers)?.[1] : undefined;
-}
-
-// 官方鉴权在调用模型前终止。只接受与本次响应编号一致的完整错误，避免把上游模型错误当作线路故障。
-function isOfficialAuthOutage(response, body) {
-    const id = officialResponseId(response);
-    if (response.status !== 500 || !id || !/^\d{23}[a-z0-9]{16}$/i.test(id)
-        || response.responseHeaders.match(/^x-oneapi-request-id:/gim)?.length !== 1
-        || !body?.error || Object.keys(body).length !== 1
-        || Object.keys(body.error).length !== 3 || body.error.type !== 'new_api_error' || body.error.code !== '') return false;
-    return ['数据库出错，请联系管理员', 'Database error, please contact the administrator']
-        .some(message => body.error.message === message + ' (request id: ' + id + ')');
-}
-
-function officialRouteFailure() {
-    return Object.assign(new Error('评分线路暂时不可用，请稍后重试'), { code: 'AI_ROUTE_UNAVAILABLE' });
-}
-
 function isAIContentFilter(payload) {
     const error = payload?.error ?? payload;
     if (/^content_filter$/i.test(payload?.choices?.[0]?.finish_reason || payload?.finish_reason)) return true;
@@ -1114,26 +196,9 @@ function aiHttpModelError(status, code, detail) {
     return undefined;
 }
 
-function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens, maxCompletionTokens = null) {
+function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens) {
     const fail = error => withGradingModel(error, config);
-    let apiKey = config.apiKey;
-    if (config.officialAccountId) {
-        const account = markerManagedAccount();
-        if (!account || account.accountId !== config.officialAccountId || !isTrustedOfficialEndpoint(config.endpoint)) {
-            return Promise.reject(fail(Object.assign(new Error('五加一账号连接已变化，请确认账号后继续'), { status: 401 })));
-        }
-        apiKey = account.apiKey;
-    }
-    const catalogEntry = config.officialApiLine && typeof readOfficialModelCache === 'function'
-        ? readOfficialModelCache().models.find(entry => entry.id === config.model) : null;
-    if (catalogEntry && !catalogEntry.enabled) {
-        return Promise.reject(fail(Object.assign(new Error('当前模型暂不可用，请切换模型'), { code: 'AI_MODEL_UNAVAILABLE' })));
-    }
-    if (config.officialApiLine && officialModelAccess?.ids && officialModelAccess.apiKey === apiKey &&
-        officialModelAccess.url === new URL('/v1/models', config.endpoint).href &&
-        !officialModelAccess.ids.has(config.model)) {
-        return Promise.reject(fail(Object.assign(new Error('当前令牌无权使用此模型，请切换模型'), { code: 'AI_MODEL_ACCESS' })));
-    }
+    const apiKey = config.apiKey;
     const signal = config.signal || window.aiGradingState.abortController?.signal;
     let abortRequest, timeout, diagnosticRequest, diagnosticUsage, diagnosticResponseText;
     let diagnosticOutcome = 'error';
@@ -1157,7 +222,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             || (config.gradingRequest && !config[STUDENT_GRADING_EVIDENCE] && studentGate.kept.length === 0)
             || (allImages.length === 0 && rawImageCount > 0)) {
             // 剔除后无图 = 显式失败（宁可不取）：绝不让 AI 对空图评分
-            return reject(new Error('答题卡图片均不可用（废图剔除后无有效图片），请人工核查后继续批改'));
+            return reject(Object.assign(
+                new Error('答题卡图片均不可用（废图剔除后无有效图片），请人工核查后继续批改'),
+                { code: 'AI_IMAGE_INVALID', imageGateReasons: studentGate.removed.map(item => item.reason) }
+            ));
         }
         // 部分剔除时必须告知 AI 只剩残卷（返修②）：误杀真面板时 AI 不得对残卷"照常出分"而不知情。
         // 剔除计数三来源合并：本层兜底剔除 + main.js 主流程剔除（config，显式 0 权威）+ 回评/纠错剔除（aiGradingState 兜底）
@@ -1182,8 +250,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             messages: [{ role: "user", content: messageContent }],
             stream: true
         };
-        if (maxCompletionTokens !== null) requestBody.max_completion_tokens = maxCompletionTokens;
-        else if (maxTokens !== null) requestBody.max_tokens = maxTokens;
+        if (maxTokens !== null) requestBody.max_tokens = maxTokens;
 
         // 如果配置了思考链深度，添加 reasoning_effort 参数
         if (config.reasoningEffort === 'disabled') {
@@ -1266,25 +333,19 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         const requestedAt = diagnostic ? Date.now() : 0;
         const reportTransport = (outcome, response) => {
             try {
-                const requestId = config.officialApiLine ? officialResponseId(response) : undefined;
                 diagnostic.grading('model-transport-finished', diagnosticRun, {
                     outcome, httpStatus: Number.isInteger(response?.status) ? response.status : undefined,
                     elapsedMs: Date.now() - requestedAt,
                     responseChars: typeof response?.responseText === 'string' ? response.responseText.length : undefined,
                     progressCallbacks: progressCallCount,
-                    requestId: requestId !== apiKey && requestId !== config.apiKey && !requestId?.startsWith('sk-') ? requestId : undefined,
                 });
             } catch (_) { /* 诊断信息与模型请求结果独立。 */ }
         };
-        if (config.officialApiLine || config.officialAccountId || isTrustedOfficialEndpoint(config.endpoint)) {
-            return reject(new Error('当前离线纯净版已禁用五加一官方接口，请在 AI 设置中选择自定义第三方服务商'));
-        }
-        const targetEndpoint = normalizeChatCompletionsEndpoint(config.endpoint);
+        const targetEndpoint = validateModelEndpoint(normalizeChatCompletionsEndpoint(config.endpoint));
         const request = GM_xmlhttpRequest({
             method: 'POST',
             url: targetEndpoint,
-            ...(config.officialApiLine || config.officialAccountId ? { redirect: 'error' } : {}),
-            ...(config.officialAccountId ? { anonymous: true } : {}),
+            redirect: 'error',
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${apiKey}`
@@ -1315,9 +376,6 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 settled = true;
                 diagnosticRequest?.response(res);
                 if (diagnostic) reportTransport('response', res);
-                if (config.officialApiLine && res.finalUrl && res.finalUrl !== config.endpoint) {
-                    return reject(new Error('官方端点响应地址已变化，请核对线路设置'));
-                }
                 const responseText = res.responseText || '';
                 if (diagnosticRequest) diagnosticResponseText = responseText;
                 console.log(`✅ [诊断] onload 触发 — HTTP状态: ${res.status}, onprogress累计触发次数: ${progressCallCount}, 响应长度: ${responseText.length} 字节`);
@@ -1325,25 +383,22 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                     if (contentFiltered || hasContentFilterFailure(responseText)) return reject(aiContentFilterError(res.status));
                     let errorMsg = responseText || res.statusText;
                     let errorCode;
-                    let authOutage = false;
                     const responseStarted = receivedHeaders || sawSSE || /^\s*data:/m.test(responseText) || /^\s*data:/.test(buffer);
                     try {
                         const errObj = JSON.parse(responseText);
                         if (errObj.error?.message) errorMsg = errObj.error.message;
                         errorCode = errObj.error?.code || errObj.error?.type;
-                        authOutage = config.officialApiLine && !responseStarted && isTrustedOfficialEndpoint(config.endpoint)
-                            && isOfficialAuthOutage(res, errObj);
                     } catch (e) {}
                     console.error('❌ [诊断] 模型请求返回 HTTP', res.status, formatGradingModel(config));
 
                     const billingLimit = isBillingLimitError(res.status, errorCode);
-                    if (billingLimit) showInsufficientBalanceDialog(isOfficialModelProvider(config));
+                    if (billingLimit) showInsufficientBalanceDialog();
                     const modelError = aiHttpModelError(res.status, errorCode, errorMsg);
-                    const error = authOutage ? officialRouteFailure() : new Error(aiHttpErrorMessage(res.status, billingLimit, modelError));
+                    const error = new Error(aiHttpErrorMessage(res.status, billingLimit, modelError));
                     error.status = res.status;
-                    if (!authOutage) error.code = billingLimit ? 'BILLING_LIMIT' : modelError;
+                    error.code = billingLimit ? 'BILLING_LIMIT' : modelError;
                     error.responseStarted = responseStarted;
-                    error.routeUnavailable = !billingLimit && !responseStarted && (authOutage || [502, 503].includes(res.status)
+                    error.routeUnavailable = !billingLimit && !responseStarted && ([502, 503].includes(res.status)
                         || ([403, 451].includes(res.status) && /<html|<!doctype/i.test(responseText)));
                     return reject(error);
                 }
@@ -1422,7 +477,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         });
 
         // Tampermonkey redirects are blocked in fetch mode, whose Chrome timeout is handled here.
-        if (config.officialApiLine && !settled) timeout = setTimeout(() => {
+        if (!settled) timeout = setTimeout(() => {
             if (settled) return;
             settled = true;
             diagnosticOutcome = 'timeout';
@@ -1492,26 +547,16 @@ function classifyTransientError(error, policy) {
 
 // 每次先遵循用户设置。截断重试遵循模型支持的输出参数。
 async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImages) {
-    config = { ...config, signal: config.signal || window.aiGradingState.abortController?.signal };
+    const inputConfig = config || {};
+    const gradingState = typeof window !== 'undefined' ? window.aiGradingState : undefined;
+    console.log('[AI请求] 进入调用', {
+        provider: inputConfig.provider || '',
+        model: inputConfig.model || '',
+        imageCount: Array.isArray(base64DataArray) ? base64DataArray.length : 0,
+        hasApiKey: Boolean(inputConfig.apiKey)
+    });
+    config = { ...inputConfig, signal: inputConfig.signal || gradingState?.abortController?.signal };
     if (typeof DiagnosticLog !== 'undefined') config.diagnosticCallId = DiagnosticLog.traceId();
-    const selection = config.officialApiLine || (config.provider === '5plus1官方' ? getOfficialApiLine(config) : '');
-    if (selection) await refreshOfficialApiRoutes();
-    const routes = selection ? officialApiRoutes : null;
-    const preferred = routes ? resolveOfficialApiLine(selection, routes) : null;
-    const alternate = preferred && getOfficialApiFallback(preferred, routes);
-    const cooldowns = preferred && officialRouteCooldowns;
-    const failed = new Set();
-    const available = target => target && !failed.has(target) && !(cooldowns.get(target.endpoint) > Date.now());
-    const other = target => target === preferred ? alternate : preferred;
-    let routeFailure;
-    let line = preferred, switched = false;
-    if (preferred) {
-        config.officialApiLine = preferred.id;
-        if (alternate && officialApiFallback?.preferred === preferred.id && officialApiFallback.line === alternate.id
-            && officialApiFallback.expires > Date.now()) line = alternate;
-        if (!available(line)) line = other(line);
-        config.endpoint = (line || preferred).endpoint;
-    }
     const unattendedBudget = config.unattendedRetryBudget;
     const retryPolicy = getRetryPolicy(config);
     const budget = unattendedBudget ? null : config.requestBudget;
@@ -1520,63 +565,29 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
     const configuredLimit = Number(config.maxOutputTokens);
     let maxTokens = config.outputLimitEnabled === false || policy?.useProviderDefault
         ? null : (Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 2048);
-    const supportsCompletionBudget = config.model === 'aimarker-fast' && isTrustedOfficialEndpoint(config.endpoint);
-    let maxCompletionTokens = null;
     let retriedWithProviderDefault = false;
     let serverRetried = 0;
     let transientRetried = 0;
     for (let attempt = 0; ; attempt++) {
         if (config.signal?.aborted) throw new Error('用户主动暂停');
         requireGradingRequestSettings(config);
-        if (preferred && !available(line)) throw withGradingModel(routeFailure || officialRouteFailure(), config);
         if (budget && budget.remaining-- <= 0) throw withGradingModel(new Error('AI请求次数已达到上限'), config);
         try {
-            const result = await callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens, maxCompletionTokens);
-            if (switched && !routeFailure && !config.signal?.aborted && cooldowns === officialRouteCooldowns && available(line)) {
-                officialApiFallback = line === preferred ? null : { preferred: preferred.id, line: line.id, expires: Date.now() + 300000 };
-            }
+            const result = await callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens);
             if (retriedWithProviderDefault && config.outputObservation) config.outputObservation.upgraded = true;
             return result;
         } catch (error) {
             withGradingModel(error, config);
-            if (config.signal?.aborted || (line && (error.responseStarted || error.code === 'AI_RESPONSE_INCOMPLETE'))) throw error;
-            const authOutage = line && error.code === 'AI_ROUTE_UNAVAILABLE';
-            if (authOutage) {
-                routeFailure = error;
-                failed.add(line);
-                markOfficialRouteUnavailable(cooldowns, line);
-            }
-            const failure = routeFailure && error.routeUnavailable && !error.status ? routeFailure : error;
-            if (failure !== error) throw failure;
+            if (config.signal?.aborted) throw error;
             const canRetry = unattendedBudget ? unattendedBudget.remaining > 0
                 : attempt < retryPolicy.maxRetries && (!budget || budget.remaining > 0);
-            if (!canRetry) throw failure;
-            const fallback = line && other(line);
-            if (error.routeUnavailable && (!switched || authOutage) && available(fallback)) {
-                if (unattendedBudget && !await unattendedBudget.retry(undefined, 'alternate-route')) throw failure;
-                line = fallback;
-                config.endpoint = line.endpoint;
-                switched = true;
-                if (typeof DiagnosticLog !== 'undefined') DiagnosticLog.record('core/ai-engine.js', '重试模型请求', {
-                    callId: config.diagnosticCallId, reason: '切换端点', httpStatus: error.status,
-                });
-                onStreamUpdate?.('正在尝试另一条评分线路…');
-                continue;
-            }
-            if (authOutage) throw error;
-            if (error.code === 'OUTPUT_TRUNCATED' && (supportsCompletionBudget || maxTokens !== null)) {
-                if (supportsCompletionBudget) {
-                    // 豆包的总输出上限同时覆盖推理和评分正文。
-                    const previousBudget = Math.max(4096, maxTokens ?? 0, maxCompletionTokens ?? 0, error.completionTokens ?? 0);
-                    const retryBudgetCeiling = 16384;
-                    if (previousBudget >= retryBudgetCeiling) throw error;
-                    maxCompletionTokens = Math.min(previousBudget * 2, retryBudgetCeiling);
-                }
+            if (!canRetry) throw error;
+            if (error.code === 'OUTPUT_TRUNCATED' && maxTokens !== null) {
                 if (unattendedBudget && !await unattendedBudget.retry(undefined, 'output-limit')) throw error;
-                retriedWithProviderDefault = !supportsCompletionBudget;
+                retriedWithProviderDefault = true;
                 maxTokens = null;
                 if (typeof DiagnosticLog !== 'undefined') DiagnosticLog.record('core/ai-engine.js', '重试模型请求', {
-                    callId: config.diagnosticCallId, reason: '输出达到上限', maxOutputTokens: maxCompletionTokens,
+                    callId: config.diagnosticCallId, reason: '输出达到上限',
                 });
                 if (onStreamUpdate) onStreamUpdate('回答较长，正在继续分析…');
                 continue;
@@ -1588,7 +599,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             if (unattendedBudget) {
                 if ((isServerError || reason || (error.routeUnavailable && !error.status))
                     && await unattendedBudget.retry(undefined, error.status || reason || 'network')) continue;
-                throw failure;
+                throw error;
             }
             if (isServerError && serverRetried < 2) {
                 serverRetried++;
@@ -1609,7 +620,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
                 await abortableGradingDelay(delay, config.signal);
                 continue;
             }
-            throw failure;
+            throw error;
         }
     }
     throw new Error('AI请求次数已达到上限');
@@ -1749,7 +760,7 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
         : [withGradingModel(Object.assign(new Error('双评模型配置不完整'), { code: 'AI_MODEL_UNAVAILABLE' }), { ...selection, modelRole })]);
     if (unavailable.length) throw dualModelFailure(unavailable);
     const sideConfig = (cfg, selection, modelRole) => ({
-        ...config, officialApiLine: '', officialAccountId: undefined, provider: selection?.provider, ...cfg, modelRole
+        ...config, provider: selection?.provider, ...cfg, modelRole
     });
     const sides = selectedSides.map(([selection, cfg, modelRole]) => sideConfig(cfg, selection, modelRole));
     const [configA, configB] = sides;

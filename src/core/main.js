@@ -339,12 +339,10 @@ async function startAutoGrading(resumeAttempts = 0) {
         runContext.waitingForNext = false;
 
         // 使用新的配置获取方式（优先工作流，回退直接配置）
-        const originalConfig = PresetManager.getActiveCallConfig();
-        if (originalConfig.officialApiLine) await refreshOfficialModelAccess();
         requireCurrentGradingContext(runContext);
         const configRevision = gradingSettingsRevision();
         const config = JSON.parse(JSON.stringify(PresetManager.getActiveCallConfig()));
-        if (!config.apiKey && !config.officialAccountId) {
+        if (!config.apiKey) {
             openSettingsPanel();
             showToast('请先配置 AI 密钥');
             window.aiGradingState.isRunning = false;
@@ -374,22 +372,30 @@ async function startAutoGrading(resumeAttempts = 0) {
             return;
         }
 
+        const warning = typeof ScoreCalculator !== 'undefined' &&
+            ScoreCalculator.rubricWarning?.(extractFieldText(presetConfig.rubric), presetConfig.scoring);
+        const state = window.aiGradingState;
+        if (!warning) state.acceptedStepWarning = null;
+        else {
+            const key = JSON.stringify([runContext.taskId, runContext.presetName, configRevision, warning]);
+            if (state.acceptedStepWarning !== key) {
+                const proceed = await showConfirmModal(warning + ' 确定按当前步长继续批改吗？取消可返回设置。');
+                requireCurrentGradingContext(runContext);
+                if (!proceed || configRevision !== gradingSettingsRevision()) {
+                    stopAutoGrading();
+                    openSettingsPanel();
+                    switchSettingsPage('grading');
+                    return;
+                }
+                state.acceptedStepWarning = key;
+            }
+        }
+
         // 获取工作流信息（用于双评判断）
         const workflowId = presetConfig.workflowId;
         const sourceWorkflow = workflowId ? (PresetManager.getGradingWorkflow?.(presetConfig) ?? WorkflowManager.getWorkflow(workflowId)) : null;
         const workflow = sourceWorkflow ? JSON.parse(JSON.stringify(sourceWorkflow)) : null;
         const isDualEval = workflow && workflow.dualEval && workflow.dualEval.enabled;
-        if (typeof GradingTelemetry !== 'undefined') {
-            const question = runContext.questionBaseline || readGradingQuestionContext(runContext.adapter);
-            const units = presetConfig.questionEvidence?.enabled && presetConfig.questionEvidence.questions?.length
-                ? presetConfig.questionEvidence.questions : effectiveUnits;
-            const session = GradingTelemetry.updateSingle(runContext.adapter, config, workflow,
-                window.aiGradingState.gradingMode, batch?.enabled ? batch.targetCount : 0, () => {
-                    const state = window.aiGradingState;
-                    return state.isPaused ? 'paused' : state.isRunning ? null : 'stopped';
-                }, { presetName: runContext.presetName, question: question?.question, units });
-            session?.status('running');
-        }
         const diagnosticGradingId = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog.traceId();
         if (diagnosticGradingId) DiagnosticLog.record('core/main.js', '读取本卷批改配置', {
             gradingId: diagnosticGradingId, taskId: runContext.taskId, paperId: runContext.paperId,
@@ -587,6 +593,7 @@ async function startAutoGrading(resumeAttempts = 0) {
         const makeRequest = (current, workflowSnapshot, revision) => ({
             ...current, workflowSnapshot, settingsRevision: revision,
             outputObservation: { upgraded: false }, diagnosticGradingId,
+            diagnosticScope: { taskId: runContext.taskId, preset: runContext.presetName },
             outputLimitKey: JSON.stringify({
                 preset: runContext.presetName, workflow: workflowSnapshot, model: current.model, endpoint: current.endpoint,
                 outputLimitEnabled: current.outputLimitEnabled !== false, maxOutputTokens: current.maxOutputTokens || 2048
@@ -610,7 +617,7 @@ async function startAutoGrading(resumeAttempts = 0) {
                 units.some((unit, index) => Number(unit.maxScore) !== Number(effectiveUnits[index].maxScore))) {
                 throw new Error('给分项目已变化，请先核对本题满分与给分项');
             }
-            if ((!current.apiKey && !current.officialAccountId) || !extractFieldText(preset.answer).trim()
+            if ((!current.apiKey) || !extractFieldText(preset.answer).trim()
                 || !extractFieldText(preset.rubric).trim()) throw new Error('请先核对参考答案、评分标准和模型');
             preset.scoring = { ...preset.scoring, maxScore, units: JSON.parse(JSON.stringify(units)) };
             current.scoring = preset.scoring;
@@ -684,10 +691,11 @@ async function startAutoGrading(resumeAttempts = 0) {
             showAutoSubmitDialog(finalScore, result.comment, dialogUnitScores, {
                 runContext,
                 scoringDetails,
+                adjustments: breakdown.adjustments,
                 answerStatus: getGradingAnswerStatus(result),
                 dualEval: result.dualEval || null,
                 gradingModel: result.gradingModel,
-                rawScore: result.rawScore || result.score,
+                rawScore: result.rawScore ?? result.score,
                 diligence: {
                     level: diligenceLevel,
                     reason: result.diligenceReason || '',
@@ -712,11 +720,6 @@ async function startAutoGrading(resumeAttempts = 0) {
 
         console.error('❌ 打分失败:', error);
         diagnostic?.grading('grading-paused', runContext, { reason: 'grading-error' }, { error, persist: true });
-        if (typeof GradingTelemetry !== 'undefined') {
-            const session = GradingTelemetry.single();
-            session?.add(error?.code === 'GRADING_EVIDENCE_REVIEW' ? { review: 1 } : { failed: 1 });
-            session?.status('paused');
-        }
         console.error('❌ 批改失败，已暂停:', error);
         pauseAfterGradingFailure(runContext,
             `批改已暂停：${gradingFailureMessage(error, error.modelTarget ? undefined : error.message)}`, error, runContext.waitingForNext);
@@ -811,38 +814,6 @@ function resetBatchProgress() {
 // 在函数定义后立即暴露到全局作用域，确保 inline onclick 可调用
 window.resetBatchProgress = resetBatchProgress;
 
-// ========== 工具页面模式检测 ==========
-function isToolsPageMode() {
-    return false;
-}
-
-async function initToolsPageMode() {
-    console.log('📚 [工具页面] 初始化');
-
-    // 显示加载提示
-    const container = document.getElementById('ai-tools-root');
-    if (container) {
-        container.innerHTML = `
-            <div style="text-align:center;padding:60px 20px;color:#86868b;">
-                <div style="font-size:48px;margin-bottom:16px;">🛠️</div>
-                <h2 style="font-size:18px;font-weight:600;color:#1a1a1a;margin-bottom:8px;">正在加载工具页面...</h2>
-                <p style="font-size:13px;color:#aaa;margin-top:8px;">请稍候</p>
-            </div>
-        `;
-    }
-
-    // 初始化管理器
-    await HistoryManager.init();
-    ProviderManager.init();
-    WorkflowManager.init();
-
-    // 注入工具页面 UI
-    createToolsPageUI();
-
-    // 检查更新（延迟）
-    setTimeout(() => checkForUpdate(), 3000);
-}
-
 // ========== 初始化 ==========
 // init 重入闩（strict-a C.3）：boot 的 setTimeout(init) 与 runNewTaskOnboardingFlow 的
 // setTimeout(init)（任务切换重调度）可并发触发，两路都在 await 后建 UI → 双 UI/双监听。
@@ -866,7 +837,7 @@ async function init() {
 function recoverMarkingUIIfReady() {
     const adapter = window.__AI_MARKER_ADAPTER__;
     if ((window !== window.top && adapter?.allowEmbeddedFrame !== true) || _initInFlight || document.querySelector('.ai-grade-btn')) return;
-    if (!adapter || isToolsPageMode()) return;
+    if (!adapter) return;
     try {
         if (adapter.isMarkingPage && !adapter.isMarkingPage()) return;
         init().catch(error => console.warn('[初始化] 阅卷入口恢复失败，将在就绪后重试:', error));
@@ -877,17 +848,8 @@ function recoverMarkingUIIfReady() {
 
 async function runInitBody() {
     if (window !== window.top && window.__AI_MARKER_ADAPTER__?.allowEmbeddedFrame !== true) return; // 跳过未授权的 iframe
-    if (typeof MARKER_TOOLS_ORIGIN !== 'undefined' && window.location.origin === MARKER_TOOLS_ORIGIN) {
-        await finishMarkerAccount();
-        return;
-    }
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    // 检测是否在工具页面
-    if (isToolsPageMode()) {
-        await initToolsPageMode();
-        return;
-    }
+    // 自行等待评分控件的适配器可以在站内跳转后立即检测。
+    if (!window.__AI_MARKER_ADAPTER__?.detectOnHashChange) await new Promise(resolve => setTimeout(resolve, 2000));
 
     const adapter = window.__AI_MARKER_ADAPTER__;
 
@@ -898,6 +860,10 @@ async function runInitBody() {
     let isMarkingPage = await detectMarkingPage();
     if (!isCurrentPage()) return;
     if (!isMarkingPage) {
+        if (adapter?.detectOnHashChange) {
+            createHistoryOnlyButton();
+            return;
+        }
         // 第一次检测失败，等待后重试
         await new Promise(resolve => setTimeout(resolve, 2000));
         if (!isCurrentPage()) return;
@@ -917,7 +883,6 @@ async function runInitBody() {
 
     console.log('✅ [诊断] 检测到批改页面，开始初始化UI');
     createMainButton();
-    startConfigurationRefresh();
 
     // 首次启动或重置后显示新手引导
     const showOnboarding = GM_getValue('ai-grading-show-onboarding', true);
@@ -940,15 +905,6 @@ async function runInitBody() {
     // 初始化批阅份数功能
     initBatchProgress();
     renderBatchProgress();
-
-    // 检查更新（延迟 5 秒，避免影响页面主要功能加载）
-    setTimeout(() => checkForUpdate(), 5000);
-
-    // 更新后刷新提示
-    if (sessionStorage.getItem('ai-update-reloaded') === 'true') {
-        sessionStorage.removeItem('ai-update-reloaded');
-        showToast('脚本已更新至最新版本 v' + SCRIPT_CONFIG.VERSION);
-    }
 
     // 配置恢复提示
     const restoredFrom = sessionStorage.getItem('ai-config-restored');
@@ -1056,12 +1012,10 @@ async function runInitBody() {
 }
 
 const adapter = window.__AI_MARKER_ADAPTER__;
+if (adapter?.detectOnHashChange) window.addEventListener('hashchange', recoverMarkingUIIfReady);
 console.log(`🚀 ${adapter ? adapter.name : 'AI-Marker-Suite'} 打分助手加载中...`);
 console.log(`📌 [诊断] 脚本版本: ${SCRIPT_CONFIG.VERSION} | 平台: ${adapter ? adapter.name : '未知'} | 浏览器: ${navigator.userAgent.match(/(Chrome|Firefox|Edge)\/[\d.]+/)?.[0] || '未知'} | 时间: ${new Date().toLocaleString()}`);
 
-// 工具站读取方案与登录回调分别启动，首个请求到达时即可接收。
-if (typeof installMarkerPresetTransfer === 'function') installMarkerPresetTransfer();
-if (typeof finishPresetConnection === 'function') void finishPresetConnection();
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
 } else {
@@ -1078,7 +1032,7 @@ async function runNewTaskOnboardingFlow(currentUrlId) {
     // SPA 导航到阅卷页面时，先确保 UI 已创建（按钮 + 设置面板）
     // 必须在 early return 之前调用，否则新题目引导/无 API Key 时面板不会出现
     // init 内部有防重复创建的 guard，不会产生重复 UI
-    setTimeout(init, 1000);
+    if (!window.__AI_MARKER_ADAPTER__?.detectOnHashChange) setTimeout(init, 1000);
 
     const boundPreset = PresetManager.data.bindings[currentUrlId];
 
@@ -1178,19 +1132,7 @@ setInterval(async () => {
         lastUrlId = currentUrlId;
 
         const adapter = window.__AI_MARKER_ADAPTER__;
-        // 如果没有适配器，检测是否通过 SPA 导航进入了工具页面
-        if (!adapter) {
-            if (isToolsPageMode()) {
-                // 等待 VitePress SPA 完成渲染（VitePress 主题自身用 300ms，
-                // 这里给更充裕的时间确保 #ai-tools-root 已挂载）
-                await new Promise(resolve => setTimeout(resolve, 1500));
-                // 延迟后重新检查条件（页面可能已再次切换）
-                if (isToolsPageMode() && !document.getElementById('ai-tools-page')) {
-                    await initToolsPageMode();
-                }
-            }
-            return;
-        }
+        if (!adapter) return;
 
         if (adapter.isRegradeMode ? adapter.isRegradeMode() : window.aiGradingState.isRegrading) return;
 

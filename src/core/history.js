@@ -862,7 +862,7 @@ const HistoryManager = {
         const header = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><title>评阅历史</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>${KATEX_INLINE_CSS}</style>
 <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; max-width: 800px; margin: 0 auto; padding: 40px 20px; color: #1d1d1f; }
     h1 { font-size: 20px; margin-bottom: 4px; }

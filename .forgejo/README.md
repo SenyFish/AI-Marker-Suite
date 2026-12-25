@@ -20,7 +20,7 @@ PR 构建任务只生成 artifact。服务器受限发布程序负责成功 run 
 
 ## 仓库与公开协作
 
-内部仓库：[fiveplusone-dev/AI-Marker-Suite](https://git.work.five-plus-one.com/fiveplusone-dev/AI-Marker-Suite)。公开协作：[GitHub 仓库](https://github.com/five-plus-one/AI-Marker-Suite)、[Issues](https://github.com/five-plus-one/AI-Marker-Suite/issues) 与 [Pull requests](https://github.com/five-plus-one/AI-Marker-Suite/pulls)；内部入口为 [Issues](https://git.work.five-plus-one.com/fiveplusone-dev/AI-Marker-Suite/issues) 与 [Pull requests](https://git.work.five-plus-one.com/fiveplusone-dev/AI-Marker-Suite/pulls)。共享 Git refs、Issue 与 PR 关联由服务器双向协作服务维护，内部 Actions 承担构建和发布。
+本分支在 GitHub 上通过 `.github/workflows/sync-upstream.yml` 构建和同步。
 
 维护者身份按平台数值 ID 映射：内部用户 `1` 对应 GitHub 用户 `82319593`，仓库 ID 分别为内部 `3`、GitHub `1150339431`；跨平台编号分别记录，不能以同名或同号代替身份核验。公开集合包括已有公开分支、持久公开记录、dev/preview/stable，以及以共享分支为目标的合格同仓库 PR head。新分支的 `private/`、`internal/` 前缀或 PR 的 `internal-only`、`private` 标签阻止自动公开；其他内部私枝须明确准入。此协作范围仅含 Core 与 Docs。
 
@@ -48,7 +48,7 @@ artifact 名为 `core-delivery`。下载并解开 artifact 后，根目录含 `d
 
 `provenance.json` 包含上述全部字段，并增加：`run`（Forgejo 实例级 run ID，字符串）、`event`（PR 为 pull_request）、`pr`（正整数）、`headRepository`（owner/repo）、`headRepositoryId`（数字）和 `archiveSha256`（tar.gz 原始字节的 SHA-256）。PR commit 是明确检出的 head.sha，build 是本次构建的 Unix 毫秒字符串。
 
-发布程序必须独立从 Forgejo API 核对 run 所属仓库、工作流、事件、成功状态和实际提交，再核对 PR 同仓库、base=dev、state=open、当前 head.sha、仓库 ID 和编号。产物中的身份字段作为待校验数据，不能代替 API 关联验证。只有 target=pr-N 可进入临时发布；验证归档路径、条目类型、摘要、嵌入身份和脚本头后，上传静态 tar，不执行其中代码。临时脚本头的版本为上述 version，downloadURL 与 updateURL 均指向 `https://auto-update.aimarking.five-plus-one.com/ota/dev/prtest/forgejo/N.user.js`。
+本分支已删除临时安装链接生成器，构建后的脚本只从任务产物获取。
 
 构建使用 Node 24 和 `CHROME_BIN=/usr/bin/chromium`。每个普通渠道显式传入 Unix 毫秒构建号，dev / preview 后缀高于原运行编号。脚本功能版本仍来自 `src/core/config.js`。stable 同版本重新发布要求相对当前版本 tag 只有 CI、工作流删除、忽略项和开发流程文档发生变化；产品代码、构建器、依赖与测试变化须走版本发布。
 

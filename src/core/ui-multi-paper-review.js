@@ -280,7 +280,7 @@ async function openMultiPaperReview(adapter) {
         openSettingsPanel();
         return;
     }
-    if ((!config.apiKey && !config.officialAccountId) || !extractFieldText(preset.answer).trim() ||
+    if ((!config.apiKey) || !extractFieldText(preset.answer).trim() ||
         !extractFieldText(preset.rubric).trim() || !PresetManager.validateScoringUnits().valid) {
         showToast('请在设置中核对参考答案、评分标准和模型');
         openSettingsPanel();
@@ -291,8 +291,19 @@ async function openMultiPaperReview(adapter) {
     openingMultiPaperReview = true;
     let startError;
     try {
+        const warning = typeof ScoreCalculator !== 'undefined' &&
+            ScoreCalculator.rubricWarning?.(extractFieldText(preset.rubric), { ...preset.scoring, units: configured });
+        if (warning) {
+            const revision = gradingSettingsRevision();
+            const proceed = await showConfirmModal(warning + ' 确定按当前步长继续批改吗？取消可返回设置。');
+            if (window.location.href !== pageUrl || revision !== gradingSettingsRevision()) return;
+            if (!proceed) {
+                openSettingsPanel();
+                switchSettingsPage('grading');
+                return;
+            }
+        }
         startError = await adapter.prepareMultiPaper?.();
-        if (!startError && config.officialApiLine) await refreshOfficialModelAccess();
     } catch (error) {
         startError = gradingFailureMessage(error, '暂时无法读取答卷和评分板');
     } finally {
@@ -309,7 +320,6 @@ async function openMultiPaperReview(adapter) {
     config.workflowSnapshot = preset.workflowId ? (PresetManager.getGradingWorkflow?.(preset) ?? WorkflowManager.getWorkflow(preset.workflowId)) : null;
     config.scoring = configuredScoring(config.scoring, configured);
     config.settingsRevision = gradingSettingsRevision();
-    let catalogRevision = readOfficialModelCache().revision;
     const presetName = PresetManager.data.active;
     const configMatches = () => presetName === PresetManager.data.active &&
         taskIdentifier === PresetManager.getTaskIdentifier();
@@ -374,6 +384,7 @@ async function openMultiPaperReview(adapter) {
             const batchPaper = JSON.stringify([ready.taskKey, row.key]);
             if (HistoryManager.records?.some(record => record.batchPaper === batchPaper)) continue;
             const saved = await HistoryManager.add({
+                questionLabel: ready.question, scoringSnapshot: answer.scoringSnapshot,
                 batchPaper, presetName, taskIdentifier, pageUrl, gradingMode: mode, outputMode: getGradingOutputMode(config),
                 scriptVersion: SCRIPT_CONFIG.VERSION, imageUrls: row.imageUrls || [], imageBase64s: answer.images || [],
                 studentAnswer: answer.studentAnswer || '', answerStatus: answer.answerStatus || 'unknown',
@@ -408,9 +419,17 @@ async function openMultiPaperReview(adapter) {
     }
 
     async function grade(paper, signal, options) {
-        if (readOfficialModelCache().revision !== catalogRevision) refreshSettings();
         if (settingsProblem) return { reviewRequired: true, message: settingsProblem };
-        return createMultiPaperGrader(adapter, config, mode)(paper, signal, options);
+        const gradingId = typeof DiagnosticLog !== 'undefined' && DiagnosticLog.traceId?.();
+        const request = { ...config, diagnosticGradingId: gradingId,
+            diagnosticScope: { taskId: taskIdentifier, preset: presetName, questionLabel: ready.question } };
+        const scoringSnapshot = typeof diagnosticScoring === 'function' ? diagnosticScoring(config.scoring) : undefined;
+        if (gradingId) DiagnosticLog.record('core/ui-multi-paper-review.js', '读取本卷批改配置', {
+            gradingId, taskId: taskIdentifier, preset: presetName, questionLabel: ready.question, scoring: scoringSnapshot
+        });
+        const result = await createMultiPaperGrader(adapter, request, mode)(paper, signal, options);
+        if (result) result.scoringSnapshot = scoringSnapshot;
+        return result;
     }
     const reviewRetryPolicy = nextMode => {
         const policy = getRetryPolicy(config);
@@ -423,7 +442,6 @@ async function openMultiPaperReview(adapter) {
     function refreshSettings() {
         if (disposed || !configMatches()) return;
         cancelBatchResume();
-        catalogRevision = readOfficialModelCache().revision;
         const latestPreset = PresetManager.getCurrentConfig();
         const latestUnits = latestPreset.scoring?.units?.length ? latestPreset.scoring.units : configured.length === 1
             ? [{ ...configured[0], maxScore: PresetManager.getMaxScore() }] : [];
@@ -434,7 +452,7 @@ async function openMultiPaperReview(adapter) {
                 throw new Error('请先读取并保存当前题块分值');
             }
             const nextConfig = JSON.parse(JSON.stringify(PresetManager.getActiveCallConfig()));
-            if ((!nextConfig.apiKey && !nextConfig.officialAccountId) ||
+            if ((!nextConfig.apiKey) ||
                 !extractFieldText(latestPreset.answer).trim() || !extractFieldText(latestPreset.rubric).trim()) {
                 throw new Error('请先核对参考答案、评分标准和模型');
             }
@@ -482,9 +500,6 @@ async function openMultiPaperReview(adapter) {
         closeDialog();
         return true;
     }
-    let telemetry;
-    const counted = new Map();
-    let trackedOffset;
     const review = createMultiPaperReview({
         readSnapshot: read, grade, receipts,
         submitIndividually: adapter.submitMultiPapersIndividually === true,
@@ -497,11 +512,6 @@ async function openMultiPaperReview(adapter) {
     if (!review) {
         showToast('请核对本题的满分和给分档位');
         return;
-    }
-
-    if (typeof GradingTelemetry !== 'undefined') {
-        telemetry = GradingTelemetry.start(adapter, config, config.workflowSnapshot, mode, ready.papers.length, undefined,
-            { presetName, question: ready.question, units: config.scoring.units });
     }
 
     function selectedRows(state) {
@@ -535,7 +545,6 @@ async function openMultiPaperReview(adapter) {
     function dispose() {
         disposed = true;
         cancelBatchResume();
-        telemetry?.stop();
         clearInterval(poll);
         marker = focusMultiPaperCard(null, marker);
         closeDialog();
@@ -915,28 +924,6 @@ async function openMultiPaperReview(adapter) {
 
     function render(state) {
         if (disposed) return;
-        if (telemetry && !state.stopped) {
-            if (trackedOffset !== state.offset) {
-                counted.clear();
-                trackedOffset = state.offset;
-            }
-            telemetry.update(config, config.workflowSnapshot, mode, state.rows.length || ready.papers.length);
-            const delta = { graded: 0, submitted: 0, failed: 0, review: 0 };
-            for (const row of state.rows) {
-                const fields = { ready: ['graded'], saved: ['graded', 'submitted'], failed: ['failed'], review: ['review'] }[row.status];
-                if (!fields) continue;
-                const observed = counted.get(row.key) || new Set();
-                counted.set(row.key, observed);
-                for (const field of fields) {
-                    if (observed.has(field)) continue;
-                    observed.add(field);
-                    delta[field]++;
-                }
-            }
-            telemetry.add(delta);
-            const working = state.submitting || state.rows.some(row => row.status === 'queued' || row.status === 'scoring');
-            telemetry.status(state.paused || correcting ? 'paused' : working ? 'running' : 'idle');
-        }
         if (correcting) return;
         if (state.stopped) {
             dispose();
@@ -978,6 +965,7 @@ async function openMultiPaperReview(adapter) {
                 answer.comment === answer.scoringDetails?.['评分依据'] ? '' : (answer.comment || answer.basis),
                 target ? multiPaperSubScores(target, units) : null, {
                     isBlankCard: answer.blank, blankRatios: answer.blankRatios, scoringDetails: answer.scoringDetails,
+                    adjustments: answer.correction || target?.score !== answer.score ? null : answer.adjustments,
                     dualEval: answer.dualEval, gradingModel: answer.gradingModel, diligence: answer.diligence,
                     batchView: {
                         context: { adapter, configuration: config, imageUrls: target?.imageUrls || [], base64DataArray: answer.images || [] },

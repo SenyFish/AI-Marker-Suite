@@ -6,6 +6,8 @@ test('评分方式引导提供单评和双评两张卡片', () => {
     const fixture = env();
     const { sb } = fixture;
     sb.GM_getValue = (_key, fallback) => fallback;
+    sb.GM_setValue = () => {};
+    load(fixture, 'src/core/ai-engine.js');
     sb.ensureModalStyles = () => {};
     load(fixture, 'src/core/ui-settings.js');
 

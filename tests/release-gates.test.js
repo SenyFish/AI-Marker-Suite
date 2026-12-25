@@ -29,7 +29,7 @@ test('每个发布入口在构建和发布前运行回归与实际产物验证',
         assert.match(source, /image: aimarker-ci:/);
     }
     const build = fs.readFileSync(path.join(__dirname, '../scripts/ci/build.cjs'), 'utf8');
-    const gates = ["C.npm(['audit','--audit-level=low'])", "C.npm(['test'])", 'C.npm(args)',
+    const gates = ["C.npm(['audit','--audit-level=low'])", "C.npm(['test'])", 'C.npm(args)', "C.npm(['run','verify:offline'])",
         "C.npm(['run','verify:bundle'])", "C.run(process.execPath,[C.path.join(__dirname,'browser.cjs'),", 'C.packageDelivery('];
     let position = -1;
     for (const gate of gates) {
@@ -42,4 +42,23 @@ test('每个发布入口在构建和发布前运行回归与实际产物验证',
 // Exercise the source publisher during trusted-base PR builds.
 require('../scripts/ci/release.test.cjs');
 
-require('../scripts/ci/install.test.cjs');
+test('GitHub 同步在只读任务运行所有验证，写入任务依赖验证成功', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/sync-upstream.yml'), 'utf8');
+    const [verify, publish] = workflow.split(/\n  publish:\r?\n/);
+    assert.match(verify, /contents: read/);
+    assert.match(verify, /persist-credentials: false/);
+    assert.doesNotMatch(verify, /contents: write|pull_request_target|continue-on-error/);
+    let previous = -1;
+    for (const step of ['npm ci --ignore-scripts', 'node --test tests/*.test.js', 'node build.js --channel=dev',
+        'node scripts/verify-offline.cjs', 'node scripts/verify-bundle.cjs', 'node scripts/ci/browser.cjs',
+        'sha256sum --check', 'actions/upload-artifact@']) {
+        const next = verify.indexOf(step);
+        assert.ok(next > previous, step);
+        previous = next;
+    }
+    assert.match(publish, /needs: verify/);
+    assert.match(publish, /needs.verify.result == 'success'/);
+    assert.match(publish, /contents: write/);
+    assert.match(publish, /node scripts\/sync-upstream\.cjs publish/);
+    assert.doesNotMatch(publish, /npm |download-artifact|--force/);
+});

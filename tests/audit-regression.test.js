@@ -274,25 +274,35 @@ test('十进制梯度边界、满分特例与加分预算', () => {
     assert.equal(result.finalScore,1);assert.equal(result.bonus,1);
 });
 
-test('模型升级迁移官方引用，保留自定义供应商；v1 密钥、地址、活动模型保留', () => {
-    const e = env(), store = {};
-    e.sb.SCRIPT_CONFIG.DEFAULT_ENDPOINT = 'https://official.test/v1/chat/completions';
-    e.sb.GM_getValue = (k,d)=>store[k]??d; e.sb.GM_setValue=(k,v)=>store[k]=v;
-    store['ai-grading-providers']=JSON.stringify({list:{'5plus1官方':{endpoint:'https://custom.test/v1/chat/completions',apiKey:'FAKE',model:'chosen'}},active:'5plus1官方'});
-    load(e,'src/core/ai-engine.js');
-    vm.runInContext('this.pm=ProviderManager;this.wm=WorkflowManager',e.sb);
-    assert.equal(e.sb.pm.getCurrentApiKey(),'FAKE'); assert.equal(e.sb.pm.data.activeModel,'chosen');
-    assert.equal(e.sb.pm.getCurrentEndpoint(),'https://custom.test/v1/chat/completions');
-    const provider=e.sb.pm.data.providers['5plus1官方'];provider.endpoint=e.sb.SCRIPT_CONFIG.DEFAULT_ENDPOINT;provider.models['deepseek-fast']={isBuiltin:true};
-    e.sb.pm.addProvider('Custom',{endpoint:'https://custom.test',models:{'deepseek-fast':{}}});
-    const wf=e.sb.wm.data.workflows['双评模式(高精度)'];
-    for(const model of [wf.model,wf.dualEval.secondary,wf.dualEval.arbitration])model.model='deepseek-fast';
-    e.sb.pm.save();e.sb.wm.save();e.sb.pm.init();e.sb.wm.init();
-    assert.ok(e.sb.pm.data.providers['5plus1官方'].models['deepseek-flash']);
-    assert.equal(e.sb.pm.data.providers['5plus1官方'].models['deepseek-fast'],undefined);
-    assert.ok(e.sb.pm.data.providers.Custom.models['deepseek-fast']);
-    const reloaded=e.sb.wm.getWorkflow('dual');
-    for(const model of [reloaded.model,reloaded.dualEval.secondary,reloaded.dualEval.arbitration])assert.equal(model.model,'deepseek-flash');
+test('迁移 v1 时保留自定义地址、密钥和模型，双评各角色不依赖旧账号', () => {
+    const e = env();
+    const store = {
+        'ai-grading-providers': JSON.stringify({ active: 'Custom', list: {
+            Custom: { endpoint: 'https://custom.test/v1/chat/completions', apiKey: 'fixture', model: 'chosen' },
+            '5plus1官方': { apiKey: 'old-account', model: 'retired' }
+        } })
+    };
+    e.sb.GM_getValue = (key, fallback) => store[key] ?? fallback;
+    e.sb.GM_setValue = (key, value) => store[key] = value;
+    load(e, 'src/core/ai-engine.js');
+    const { pm, wm } = vm.runInContext('({pm: ProviderManager, wm: WorkflowManager})', e.sb);
+    assert.equal(pm.getCurrentApiKey(), 'fixture');
+    assert.equal(pm.getCurrentEndpoint(), 'https://custom.test/v1/chat/completions');
+    assert.equal(pm.data.activeModel, 'chosen');
+    assert.equal(pm.getProvider('5plus1官方'), null);
+    assert.equal(pm.getProvider('DeepSeek').apiKey, '');
+    const wf = wm.data.workflows['双评模式(高精度)'];
+    for (const model of [wf.model, wf.dualEval.secondary, wf.dualEval.arbitration]) {
+        Object.assign(model, { provider: '5plus1官方', model: 'retired' });
+    }
+    wm.save();
+    wm.init();
+    const restored = wm.getWorkflow('dual');
+    for (const model of [restored.model, restored.dualEval.secondary, restored.dualEval.arbitration]) {
+        assert.ok(pm.getCallConfig(model.provider, model.model));
+        assert.notEqual(model.model, 'retired');
+    }
+    assert.equal(pm.getCallConfig('Custom', 'chosen').apiKey, 'fixture');
 });
 
 test('华翰云列表停留后 SPA 导航与 DOM 延迟仍能注册', () => {
@@ -316,8 +326,8 @@ function configurationStore() {
 test('首次保存失败保留默认或 v1 迁移数据，恢复写入后可直接重试', () => {
     for (const legacy of [false, true]) {
         const e = env(), store = legacy ? {
-            'ai-grading-providers': JSON.stringify({ active: '5plus1官方', list: {
-                '5plus1官方': { apiKey: 'legacy-credential', endpoint: 'https://custom.test/v1', model: 'legacy-model' }
+            'ai-grading-providers': JSON.stringify({ active: '自定义', list: {
+                '自定义': { apiKey: 'legacy-credential', endpoint: 'https://custom.test/v1', model: 'legacy-model' }
             } })
         } : {};
         e.sb.GM_getValue = (key, fallback) => store[key] ?? fallback;
@@ -326,7 +336,7 @@ test('首次保存失败保留默认或 v1 迁移数据，恢复写入后可直�
         const managers = vm.runInContext('[PresetManager, ProviderManager, WorkflowManager]', e.sb);
         for (const manager of managers) assert.equal(manager._initialSaveFailed, true);
         if (legacy) {
-            assert.equal(managers[1].data.providers['5plus1官方'].apiKey, 'legacy-credential');
+            assert.equal(managers[1].data.providers['自定义'].apiKey, 'legacy-credential');
             assert.equal(managers[1].data.activeModel, 'legacy-model');
         }
         e.sb.GM_setValue = (key, value) => { store[key] = value; };
@@ -335,7 +345,7 @@ test('首次保存失败保留默认或 v1 迁移数据，恢复写入后可直�
             assert.equal(manager._initialSaveFailed, false);
         }
         for (const key of ['ai-grading-presets','ai-grading-providers-v2','ai-grading-workflows']) assert.ok(store[key]);
-        if (legacy) assert.equal(JSON.parse(store['ai-grading-providers-v2']).providers['5plus1官方'].apiKey, 'legacy-credential');
+        if (legacy) assert.equal(JSON.parse(store['ai-grading-providers-v2']).providers['自定义'].apiKey, 'legacy-credential');
     }
 });
 
