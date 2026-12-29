@@ -564,7 +564,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
     const policy = getOutputLimitPolicy(config.outputLimitKey);
     const configuredLimit = Number(config.maxOutputTokens);
     let maxTokens = config.outputLimitEnabled === false || policy?.useProviderDefault
-        ? null : (Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 2048);
+        ? null : (Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 4096);
     let retriedWithProviderDefault = false;
     let serverRetried = 0;
     let transientRetried = 0;

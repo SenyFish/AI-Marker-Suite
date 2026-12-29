@@ -1141,9 +1141,7 @@ function createSettingsPanel(options) {
                             </div>
                             <div class="mode-desc" style="font-size:12px;margin-top:8px;">${window.__AI_MARKER_ADAPTER__?.scoreDetectionDescription || (window.__AI_MARKER_ADAPTER__?.scoreDetectionLabel ? '读取当前题目的满分和分值间隔。' : '评分项根据页面输入框生成；如果没有正确检测，请联系作者适配。')}</div>
                         </div>
-                        <div id="scoring-units-warning" style="display:none;margin-top:8px;padding:8px 12px;background:rgba(217,48,37,0.06);border:1px solid rgba(217,48,37,0.15);border-radius:8px;font-size:12px;color:#D93025;">
-                            请为所有评分单元填写小题分后再保存
-                        </div>
+                        <div id="scoring-units-warning" role="alert" style="display:none;margin-top:8px;padding:8px 12px;background:rgba(217,48,37,0.06);border:1px solid rgba(217,48,37,0.15);border-radius:8px;font-size:12px;color:#D93025;"></div>
                     </div>
                 </div>
 
@@ -1629,10 +1627,10 @@ function createSettingsPanel(options) {
                 const list = panel.querySelector('#scoring-units-list');
                 list.innerHTML = '';
                 inputs.forEach((inp, i) => addScoringUnitItem({ label: inp.label || `第${i + 1}题`,
-                    maxScore: inp.maxScore || '', roundStep: (adapter.scoreDetectionLabel || adapter.useDetectedScoreStep) ? inp.roundStep : undefined, source: 'detected' }));
+                    maxScore: detectedUnitMaximum(inp) ?? '', roundStep: (adapter.scoreDetectionLabel || adapter.useDetectedScoreStep) ? inp.roundStep : undefined, source: 'detected' }));
                 refreshScoringTotal();
                 validateRequiredFields({ showErrors: false });
-                const hasEmpty = inputs.some(inp => !(inp.maxScore > 0));
+                const hasEmpty = inputs.some(inp => detectedUnitMaximum(inp) === null);
                 const detected = hasEmpty ? `已检测到 ${inputs.length} 个输入框，请填写小题分`
                     : `已读取 ${inputs.length} 个评分项`;
                 showToast(adapter.scoreDetectionLabel ? `已读取当前题满分 ${inputs[0].maxScore} 分` : detected);
@@ -2302,12 +2300,12 @@ function fillFormFromActivePreset() {
     if (useDetectedScores) {
         detectedInputs.forEach((inp, i) => addScoringUnitItem({
             label: inp.label || `第${i + 1}题`,
-            maxScore: inp.maxScore || '',
+            maxScore: detectedUnitMaximum(inp) ?? '',
             roundStep: (adapter.scoreDetectionLabel || adapter.useDetectedScoreStep) ? inp.roundStep : undefined,
             source: 'detected'
         }));
         setSettingsExpanded(unitsList.closest('.form-section'), true);
-        if (detectedInputs.some(inp => !(inp.maxScore > 0))) {
+        if (detectedInputs.some(inp => detectedUnitMaximum(inp) === null)) {
             setTimeout(() => showToast(`已检测到 ${detectedInputs.length} 个输入框，请填写小题分后保存`, 'info'), 300);
         }
     } else if (units.length > 0) {
@@ -2393,7 +2391,7 @@ function addScoringUnitItem(data) {
     const label = data?.label || `评分单元 ${index + 1}`;
     item.innerHTML = `
         <td><span class="su-label-text" title="${escapeSettingsHtml(label)}">${escapeSettingsHtml(label)}</span><input type="hidden" class="su-label" value="${escapeSettingsHtml(label)}"></td>
-        <td><input type="number" class="su-max-score" min="0.1" step="0.1" placeholder="必填" value="${data?.maxScore || ''}"><div class="field-error">必填</div></td>
+        <td><input type="number" class="su-max-score" min="0" step="0.1" placeholder="必填" value="${data?.maxScore ?? ''}"><div class="field-error">必填</div></td>
         <td><input type="number" class="su-round-step" list="su-step-presets" min="0.01" step="0.01" style="width:74px;" value="${stepVal}"></td>
         <td><button class="preset-btn danger su-del-btn" title="删除">×</button></td>
     `;
@@ -2436,7 +2434,7 @@ function getScoringUnitsFromForm() {
         if (roundStep < 0.01 || roundStep > 10) roundStep = 1;
         units.push({
             label,
-            maxScore: isNaN(maxScore) ? 0 : maxScore,
+            maxScore: Number.isFinite(maxScore) ? maxScore : null,
             index: i,
             roundStep
         });
@@ -2454,27 +2452,38 @@ function ensureAtLeastOneScoringUnit() {
 function refreshScoringTotal() {
     const totalEl = document.getElementById('scoring-total-score');
     const maxScoreInput = document.getElementById('scoring-max-score');
-    const total = getScoringUnitsFromForm().reduce((sum, u) => sum + (u.maxScore || 0), 0);
+    const units = getScoringUnitsFromForm();
+    const complete = units.length > 0 && units.every(u => Number.isFinite(u.maxScore) && u.maxScore >= 0);
+    const total = complete ? units.reduce((sum, u) => sum + u.maxScore, 0) : 0;
     const display = Number.isInteger(total) ? String(total) : String(Math.round(total * 100) / 100);
-    if (totalEl) totalEl.textContent = display;
+    if (totalEl) totalEl.textContent = complete ? display : '—';
     if (maxScoreInput) maxScoreInput.value = total > 0 ? display : '0';
 }
 
 function validateScoringUnits(options = {}) {
     const showErrors = options.showErrors !== false;
     const units = getScoringUnitsFromForm();
-    const missing = units.filter(u => !u.maxScore || u.maxScore <= 0);
+    const invalidIndex = units.findIndex(u => !Number.isFinite(u.maxScore) || u.maxScore < 0);
     const warning = document.getElementById('scoring-units-warning');
-    if (warning) warning.style.display = showErrors && missing.length > 0 ? 'block' : 'none';
+    const valid = invalidIndex < 0 && units.some(unit => unit.maxScore > 0);
+    if (warning) {
+        warning.textContent = invalidIndex >= 0
+            ? '请填写第 ' + (invalidIndex + 1) + ' 行的小题分，分值应大于或等于 0'
+            : '总分须大于 0';
+        warning.style.display = showErrors && !valid ? 'block' : 'none';
+    }
     document.querySelectorAll('#scoring-units-list .scoring-unit-item').forEach(item => {
         const input = item.querySelector('.su-max-score');
         const error = item.querySelector('.field-error');
         const value = parseFloat(input?.value);
-        const invalid = !value || value <= 0;
+        const invalid = !Number.isFinite(value) || value < 0;
         if (input) input.classList.toggle('is-invalid', showErrors && invalid);
-        if (error) error.classList.toggle('visible', showErrors && invalid);
+        if (error) {
+            error.textContent = value < 0 ? '须 ≥ 0' : '必填';
+            error.classList.toggle('visible', showErrors && invalid);
+        }
     });
-    return missing.length === 0;
+    return valid;
 }
 
 function validateRequiredFields(options = {}) {
@@ -2513,7 +2522,7 @@ function validateRequiredFields(options = {}) {
         missing: [
             ...(answerMissing ? ['参考答案'] : []),
             ...(rubricMissing ? ['评卷标准'] : []),
-            ...getScoringUnitsFromForm().filter(u => !u.maxScore || u.maxScore <= 0).map(u => `${u.label}小题分`)
+            ...(!scoringValid ? ['分数设置'] : [])
         ]
     };
 }
@@ -2627,7 +2636,7 @@ function updateSettingsNavBadges() {
     const missing = {
         plan: !document.getElementById('preset-select')?.value,
         grading: !_answerText || !_rubricText ||
-            scoringUnits.some(u => !u.maxScore || u.maxScore <= 0),
+            !scoringUnits.some(u => u.maxScore > 0) || scoringUnits.some(u => !Number.isFinite(u.maxScore) || u.maxScore < 0),
         ai: !apiKeyInput?.value.trim() || !endpointInput?.value.trim() || !workflowSelect?.value || !hasModels,
         automation: !!batchEnabled && batchTarget <= 0,
         data: false,
@@ -3211,7 +3220,7 @@ function showWorkflowEditModal(wf) {
                 <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(workflowDisplayName(wf))}" ${wf.isBuiltin ? 'readonly' : ''}></div>
                 <div class="form-group"><label>描述</label><input type="text" id="wf-edit-desc" value="${escapeSettingsHtml(wf.description || '')}"></div>
                 <div class="checkbox-group"><input type="checkbox" id="wf-edit-output-limit" ${wf.outputLimitEnabled !== false ? 'checked' : ''}><label for="wf-edit-output-limit">限制单次回答长度</label></div>
-                <div class="form-group" id="wf-output-limit-value"><label>回答长度上限 <span style="font-size:11px;color:#86868b;">(超出时会再尝试一次)</span></label><input type="number" id="wf-edit-max-output" min="1" step="1" value="${wf.maxOutputTokens || 2048}"></div>
+                <div class="form-group" id="wf-output-limit-value"><label>回答长度上限 <span style="font-size:11px;color:#86868b;">(超出时会再尝试一次)</span></label><input type="number" id="wf-edit-max-output" min="1" step="1" value="${wf.maxOutputTokens || 4096}"></div>
                 <div style="border-top:1px solid rgba(0,0,0,0.06);padding-top:12px;margin-top:8px;">
                     <div style="font-size:13px;font-weight:600;margin-bottom:10px;">主模型</div>
                     <div class="form-group"><label>供应商</label><select id="wf-edit-provider">${providerOptions}</select></div>
@@ -3443,6 +3452,12 @@ function saveAISettings(event) {
         switchSettingsPage('grading');
         setSettingsExpanded(document.getElementById('answer-preview')?.closest('.form-section'), true);
         setSettingsExpanded(document.getElementById('scoring-units-list')?.closest('.form-section'), true);
+        if (requiredValidation.missing[0] === '分数设置') {
+            const fields = Array.from(document.querySelectorAll('#scoring-units-list .su-max-score'));
+            const index = fields.findIndex(field => field.classList.contains('is-invalid'));
+            revealSettingsField(fields[index] || fields[0]);
+            return;
+        }
         const labels = requiredValidation.missing.join('、');
         safeAlert(`⚠️ 请先完成必填项：${labels}`);
         return;
@@ -3924,7 +3939,7 @@ function showOnboardingDialog(forceShow, mode) {
                 var inputs = adapter.getScoreInputs();
                 if (inputs.length > 0) {
                     detectedUnits = inputs.map(function (inp, i) {
-                        return { label: inp.label || ('第' + (i + 1) + '题'), maxScore: inp.maxScore || '',
+                        return { label: inp.label || ('第' + (i + 1) + '题'), maxScore: detectedUnitMaximum(inp) ?? '',
                             roundStep: (adapter.scoreDetectionLabel || adapter.useDetectedScoreStep) ? inp.roundStep : undefined };
                     });
                 }
@@ -3940,7 +3955,7 @@ function showOnboardingDialog(forceShow, mode) {
                 detectedUnits.map(function (u, i) {
                     return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">' +
                         '<span style="flex:1;font-size:13px;color:#1a1a1a;">' + escapeSettingsHtml(u.label) + '</span>' +
-                        '<input type="number" class="ob-unit-score" data-index="' + i + '" placeholder="满分" min="0" step="1" value="' + (u.maxScore || '') + '" style="width:80px;padding:4px 8px;border:1px solid rgba(0,0,0,0.1);border-radius:6px;font-size:13px;">' +
+                        '<input type="number" class="ob-unit-score" data-index="' + i + '" placeholder="满分" min="0" step="1" value="' + (u.maxScore ?? '') + '" style="width:80px;padding:4px 8px;border:1px solid rgba(0,0,0,0.1);border-radius:6px;font-size:13px;">' +
                         '<span style="font-size:12px;color:#888;">分</span>' +
                         '</div>';
                 }).join('') +
@@ -4190,7 +4205,8 @@ function showOnboardingDialog(forceShow, mode) {
                 var units = [];
                 unitEls.forEach(function (inp, i) {
                     var label = detectedUnits[i] ? detectedUnits[i].label : ('第' + (i + 1) + '题');
-                    var maxScore = parseFloat(inp.value) || 0;
+                    var maxScore = inp.valueAsNumber;
+                    if (!Number.isFinite(maxScore) || maxScore < 0) maxScore = null;
                     units.push({ label: label, maxScore: maxScore, index: i, roundStep: detectedUnits[i]?.roundStep || 1 });
                 });
                 newPreset.scoring.units = units;
