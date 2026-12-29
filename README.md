@@ -22,7 +22,7 @@
 
 手动同步时，在 [Actions](https://github.com/SenyFish/AI-Marker-Suite/actions/workflows/sync-upstream.yml) 选择 **Run workflow** 和 `dev`。修复任务通过 [GitHub Actions 临时令牌](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli-in-actions)获得 `copilot-requests: write` 权限，相关代码差异会发送给 Copilot，使用[个人仓库所有者的 Copilot 额度](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/copilot-cli-in-github-actions)。安装后的用户脚本不调用 Copilot。
 
-上游触及受保护文件、冲突超出允许范围、Copilot 无授权或修复失败、验证失败或分支发生变化时，工作流报错并保留原分支。查看对应任务日志可定位原因。需要停用自动同步时可在 Actions 的工作流菜单中选择 **Disable workflow**。
+上游触及受保护文件、冲突超出允许范围、Copilot 无授权或修复失败、任务间缺失合并结果、验证失败或分支发生变化时，工作流报错并保留原分支。查看对应任务日志可定位原因。需要停用自动同步时可在 Actions 的工作流菜单中选择 **Disable workflow**。
 
 ## 本地验证
 

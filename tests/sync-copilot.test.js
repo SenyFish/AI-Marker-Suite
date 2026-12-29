@@ -51,6 +51,9 @@ test('仅独立修复任务获得 Copilot 授权，普通推送及验证和发�
     assert.doesNotMatch(inspect + verify + publish, /copilot-requests|@github\/copilot|sync-upstream\.cjs repair/);
     assert.match(verify, /needs\.repair\.result == 'success'/);
     assert.match(verify, /needs\.repair\.result == 'skipped'/);
+    assert.match(verify, /\$\{UPSTREAM_SHA:\?/);
+    assert.match(verify, /\$\{NEEDS_REPAIR:\?/);
+    assert.match(verify, /\$\{RESOLUTION:\?/);
     assert.match(verify, /RESOLUTION: \$\{\{ needs\.repair\.outputs\.resolution \}\}/);
     assert.match(publish, /RESOLUTION: \$\{\{ needs\.verify\.outputs\.resolution \}\}/);
 });

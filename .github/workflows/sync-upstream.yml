@@ -67,9 +67,7 @@ jobs:
     if: >-
       !cancelled() && github.repository == 'SenyFish/AI-Marker-Suite' &&
       (github.event_name == 'push' ||
-        (needs.inspect.result == 'success' && needs.inspect.outputs.upstream != '' &&
-          ((needs.inspect.outputs.repair == 'false' && needs.repair.result == 'skipped') ||
-           (needs.inspect.outputs.repair == 'true' && needs.repair.result == 'success' && needs.repair.outputs.resolution != ''))))
+        (needs.inspect.result == 'success' && (needs.repair.result == 'skipped' || needs.repair.result == 'success')))
     runs-on: ubuntu-latest
     outputs:
       candidate: ${{ steps.plan.outputs.candidate }}
@@ -90,12 +88,18 @@ jobs:
         shell: bash
         env:
           UPSTREAM_SHA: ${{ needs.inspect.outputs.upstream }}
+          NEEDS_REPAIR: ${{ needs.inspect.outputs.repair }}
           RESOLUTION: ${{ needs.repair.outputs.resolution }}
         run: |
           set -euo pipefail
           candidate="$GITHUB_SHA"
           publish=false
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            : "${UPSTREAM_SHA:?未收到上游提交号}"
+            : "${NEEDS_REPAIR:?未收到合并检查结果}"
+            if [[ "$NEEDS_REPAIR" == true ]]; then
+              : "${RESOLUTION:?未收到 Copilot 修复结果}"
+            fi
             candidate=$(node scripts/sync-upstream.cjs prepare)
             if [[ "$candidate" == "$GITHUB_SHA" ]]; then
               echo "上游 dev 已同步，无需合并。" >> "$GITHUB_STEP_SUMMARY"
