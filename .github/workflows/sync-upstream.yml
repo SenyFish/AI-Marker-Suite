@@ -16,12 +16,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  inspect:
+    if: >-
+      github.repository == 'SenyFish/AI-Marker-Suite' && github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    outputs:
+      upstream: ${{ steps.scan.outputs.upstream }}
+      repair: ${{ steps.scan.outputs.repair }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 检查三方合并冲突和五加一官方依赖
+        id: scan
+        run: node scripts/sync-upstream.cjs inspect
+
+  repair:
+    needs: inspect
+    if: needs.inspect.outputs.repair == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      copilot-requests: write
+    outputs:
+      resolution: ${{ steps.repair.outputs.resolution }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 在临时目录安装固定版本的 Copilot CLI
+        run: npm install --prefix "$RUNNER_TEMP/copilot" --ignore-scripts --no-audit --no-fund --no-save @github/copilot@1.0.129
+      - name: 只向 Copilot 提供相关差异并复核修复范围
+        id: repair
+        env:
+          UPSTREAM_SHA: ${{ needs.inspect.outputs.upstream }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/sync-upstream.cjs repair
+
   verify:
-    if: github.repository == 'SenyFish/AI-Marker-Suite' && (github.event_name == 'push' || github.ref == 'refs/heads/dev')
+    needs: [inspect, repair]
+    if: >-
+      !cancelled() && github.repository == 'SenyFish/AI-Marker-Suite' &&
+      (github.event_name == 'push' ||
+        (needs.inspect.result == 'success' && needs.inspect.outputs.upstream != '' &&
+          ((needs.inspect.outputs.repair == 'false' && needs.repair.result == 'skipped') ||
+           (needs.inspect.outputs.repair == 'true' && needs.repair.result == 'success' && needs.repair.outputs.resolution != ''))))
     runs-on: ubuntu-latest
     outputs:
       candidate: ${{ steps.plan.outputs.candidate }}
       publish: ${{ steps.plan.outputs.publish }}
+      resolution: ${{ needs.repair.outputs.resolution }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +88,9 @@ jobs:
       - name: 生成待测提交
         id: plan
         shell: bash
+        env:
+          UPSTREAM_SHA: ${{ needs.inspect.outputs.upstream }}
+          RESOLUTION: ${{ needs.repair.outputs.resolution }}
         run: |
           set -euo pipefail
           candidate="$GITHUB_SHA"
@@ -84,7 +140,7 @@ jobs:
   publish:
     needs: verify
     if: >-
-      needs.verify.result == 'success' && needs.verify.outputs.publish == 'true' &&
+      !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.publish == 'true' &&
       github.repository == 'SenyFish/AI-Marker-Suite' && github.ref == 'refs/heads/dev' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -98,4 +154,5 @@ jobs:
       - name: 重新计算合并提交并只推送已通过验证的版本
         env:
           TESTED_COMMIT: ${{ needs.verify.outputs.candidate }}
+          RESOLUTION: ${{ needs.verify.outputs.resolution }}
         run: node scripts/sync-upstream.cjs publish

@@ -72,7 +72,25 @@ function repo(t) {
         git('switch', '-q', 'dev');
         return id;
     }
-    return { base, common, git, sync, advance, head, commit };
+    function inspect() {
+        const output = path.join(root, 'github-output');
+        fs.writeFileSync(output, '');
+        sync('inspect', base, '', { GITHUB_OUTPUT: output });
+        return Object.fromEntries(fs.readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')));
+    }
+    // 使用指定的人工块选择验证重放协议，不安装 CLI、不发送模型请求。
+    function encode(answers) {
+        const source = [
+            'const { inspect } = require(process.argv[1]);',
+            'const { changes, encode } = require(process.argv[2]);',
+            'const plan = inspect(process.argv[3], process.argv[4]);',
+            'const review = changes(plan.base, plan.tree, plan.files);',
+            'console.log(encode(plan, review, JSON.parse(process.argv[5])));'
+        ].join('\n');
+        return run(process.execPath, ['-e', source, script, require.resolve('../scripts/sync/resolution.cjs'),
+            base, head('upstream'), JSON.stringify(answers)]);
+    }
+    return { base, common, git, sync, advance, head, commit, inspect, encode };
 }
 
 test('同步生成可重复的双亲提交，保留已删除模块与本地说明，验证后只推进 fork', t => {
@@ -128,4 +146,75 @@ test('测试期间上游更新或本地 dev 前进时禁止推送过期结果', 
     git('switch', '--detach', '-q', base);
     assert.throws(() => sync('publish', base, current), /本分支已更新/);
     assert.equal(head('origin'), newer);
+});
+
+test('无更新、普通改动、已停用文件和非官方错误均不能触发 Copilot', t => {
+    const { base, common, advance, inspect, sync } = repo(t);
+    assert.deepEqual(inspect(), { upstream: common, repair: 'false' });
+    const next = advance({
+        'src/core/main.js': 'throw Error("一般构建失败");',
+        'src/core/telemetry.js': 'old tracker v2',
+        'src/adapters/demo/adapter.js': 'const url = "https://example.org/";'
+    });
+    assert.deepEqual(inspect(), { upstream: next, repair: 'false' });
+    assert.throws(() => sync('repair', base), /禁止调用 Copilot/);
+    assert.throws(() => sync('prepare', base, '', { RESOLUTION: 'invalid' }), /拒绝额外修改/);
+    assert.throws(() => sync('prepare', base, '', { UPSTREAM_SHA: common }), /上游 dev 已更新/);
+});
+
+test('纯文本冲突须明确处理，固定修复后仅发布完全相同的双亲提交', t => {
+    const { base, advance, inspect, head, sync, git, encode } = repo(t);
+    const next = advance({ 'src/core/score.js': 'upstream scoring' });
+    assert.deepEqual(inspect(), { upstream: next, repair: 'true' });
+    const choice = { file: 'src/core/score.js', keep: [1], take: [] };
+    const resolution = encode([{ ...choice, edits: [{ find: 'local scoring', replace: 'merged scoring' }] }]);
+    const env = { UPSTREAM_SHA: next, RESOLUTION: resolution };
+    const tested = sync('prepare', base, '', env);
+    assert.equal(git('show', tested + ':src/core/score.js'), 'merged scoring');
+    assert.equal(git('show', '-s', '--format=%P', tested), base + ' ' + next);
+    assert.equal(sync('prepare', base, '', env), tested);
+    assert.throws(() => sync('publish', base, tested, { RESOLUTION: encode([choice]) }), /测试结果不一致/);
+    assert.equal(head('origin'), base);
+    sync('publish', base, tested, env);
+    assert.equal(head('origin'), tested);
+    assert.equal(head('upstream'), next);
+});
+
+test('无冲突也检查新增官方模块和引用，既保留正常代码也拒绝遗留服务与过期修复', t => {
+    const { base, advance, inspect, sync, git, encode, head } = repo(t);
+    const next = advance({
+        'src/core/banner.js': 'const host = "https://api.aimarking.five-plus-one.com";',
+        'src/core/main.js': 'ensureCloudVersionAllowed();\nstartGrading();',
+        'src/adapters/demo/adapter.js': 'new adapter'
+    });
+    assert.deepEqual(inspect(), { upstream: next, repair: 'true' });
+    const choices = [
+        { file: 'src/core/banner.js', keep: [1], take: [] },
+        { file: 'src/core/main.js', keep: [], take: [1] }
+    ];
+    assert.throws(() => sync('prepare', base, '', { RESOLUTION: encode(choices) }), /仍有五加一/);
+    choices[1].edits = [{ find: 'ensureCloudVersionAllowed();\n', replace: '' }];
+    const env = { RESOLUTION: encode(choices) };
+    const tested = sync('prepare', base, '', env);
+    assert.equal(git('ls-tree', tested, '--', 'src/core/banner.js'), '');
+    assert.equal(git('show', tested + ':src/core/main.js'), 'startGrading();');
+    assert.equal(git('show', tested + ':src/adapters/demo/adapter.js'), 'new adapter');
+    advance({ 'another.js': 'upstream advanced' });
+    assert.throws(() => sync('publish', base, tested, env), /合并输入已改变/);
+    assert.equal(head('origin'), base);
+});
+
+test('模型不能越界改测试、保留冲突标记或省略修改决定，上游不能修改修复器', t => {
+    const { base, advance, inspect, sync, encode, head } = repo(t);
+    advance({ 'src/core/score.js': 'conflict' });
+    for (const [choice, expected] of [
+        [{ file: 'tests/example.test.js', keep: [1], take: [] }, /缺少 Copilot 修复/],
+        [{ file: 'src/core/score.js', keep: [], take: [1] }, /冲突标记/],
+        [{ file: 'src/core/score.js', keep: [], take: [] }, /明确选择/]
+    ]) {
+        assert.throws(() => sync('prepare', base, '', { RESOLUTION: encode([choice]) }), expected);
+    }
+    advance({ 'scripts/sync/copilot.cjs': 'changed' });
+    assert.throws(inspect, /请人工审查/);
+    assert.equal(head('origin'), base);
 });

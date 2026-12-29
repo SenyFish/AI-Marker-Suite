@@ -15,10 +15,14 @@
 
 [同步工作流](.github/workflows/sync-upstream.yml) 每天北京时间 **04:17** 读取上游 `dev`，也可以在本仓库的 Actions 页面手动运行。自动同步只更新仓库源码，已安装的用户脚本关闭了自动更新。
 
-- 没有新提交时直接结束。发现更新后，[合并脚本](scripts/sync-upstream.cjs) 生成包含双方历史的候选提交。保留本说明和两个本地接口验收页面，按明确清单排除已删除的服务文件，其他文件执行 Git 三方合并。
-- 在只读任务中安装锁定依赖，运行单元测试、构建、[离线检查](scripts/verify-offline.cjs)、平台匹配及完整 Chrome 验收，上传通过检查的脚本。普通 `dev` 和 `offline/**` 推送只触发验证。
-- 验证成功后，独立写入任务从原始提交重新计算结果。两边分支和候选提交均一致时，才以普通快进推送更新本仓库的 `dev`。不会向上游发起 PR 或推送代码。
-- 共用文件冲突、上游触及同步策略、已停用的服务重新出现、验证不通过或分支前进时，任务报错，原分支保持不变。原因显示在对应的 Actions 日志中。
+1. [合并脚本](scripts/sync-upstream.cjs) 做 Git 三方合并，保留本地供应商、离线验收页面及本说明，更新支持平台名单，按清单排除已停用的服务模块和专属测试。没有新提交时直接结束。
+2. 只有剩余源码冲突或[扫描发现五加一服务依赖](scripts/sync/official-dependencies.cjs)才调用 Copilot CLI。扫描覆盖自动合入的文件。Copilot 按[本地版合并规则](scripts/sync/merge-instructions.md)审查相关差异，返回逐块选择和文本修改。它没有仓库写权限，不能修改测试、工作流或离线规则。普通合并、推送验证和一般测试失败均不调用模型。
+3. 只读任务重放修复，保留两个父提交，安装锁定依赖，运行单元测试、构建、[离线检查](scripts/verify-offline.cjs)、平台匹配和完整 Chrome 验收，上传通过检查的用户脚本。普通 `dev` 和 `offline/**` 推送只执行验证。
+4. 验证通过后，独立发布任务从原始分支和同一份修复重新生成提交。只有双方分支未变且提交 SHA 与已测版本一致，才快进更新本仓库 `dev`。不向上游发起 PR 或推送代码。
+
+手动同步时，在 [Actions](https://github.com/SenyFish/AI-Marker-Suite/actions/workflows/sync-upstream.yml) 选择 **Run workflow** 和 `dev`。修复任务通过 [GitHub Actions 临时令牌](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli-in-actions)获得 `copilot-requests: write` 权限，相关代码差异会发送给 Copilot，使用[个人仓库所有者的 Copilot 额度](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/copilot-cli-in-github-actions)。安装后的用户脚本不调用 Copilot。
+
+上游触及受保护文件、冲突超出允许范围、Copilot 无授权或修复失败、验证失败或分支发生变化时，工作流报错并保留原分支。查看对应任务日志可定位原因。需要停用自动同步时可在 Actions 的工作流菜单中选择 **Disable workflow**。
 
 ## 本地验证
 
