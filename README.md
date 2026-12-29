@@ -24,6 +24,14 @@
 
 上游触及受保护文件、冲突超出允许范围、Copilot 无授权或修复失败、任务间缺失合并结果、验证失败或分支发生变化时，工作流报错并保留原分支。查看对应任务日志可定位原因。需要停用自动同步时可在 Actions 的工作流菜单中选择 **Disable workflow**。
 
+### 查看 Copilot 用量
+
+在 [Actions 运行记录](https://github.com/SenyFish/AI-Marker-Suite/actions/workflows/sync-upstream.yml) 打开一次运行，在 **Summary** 查看 **Copilot CLI 用量**。每次调用按实际模型列出 API 请求次数、输入与输出 Token、缓存读写、推理 Token 和 AI Credits。Token 合计只加输入与输出，缓存和推理明细已包含在内。没有调用时，摘要会注明「本次未调用 Copilot」。
+
+修复任务通过 `--usage-output-file` 读取 CLI 的会话统计。[用量汇总脚本](scripts/sync/copilot-usage.cjs) 将 `totalNanoAiu` 除以十亿换算为 AI Credits，不按定价估算，也不重复累加子代理的统计。CLI 返回部分额度时显示「已知小计」，未提供时显示「未报告」，真实零值显示为 0。
+
+每次调用后的统计都会随本次运行归档到 **Artifacts** 下的 `copilot-usage-<运行编号>-<尝试序号>`，包括修复失败时已取得的用量。归档只含运行编号、尝试序号和经筛选的用量明细，不含代码差异、提示词、模型回答或凭据。若用量文件缺失、损坏或缺少模型和输入输出统计，摘要会显示原因并将任务标为失败。
+
 ## 本地验证
 
 使用 Node.js 24 和 Chrome 或 Chromium。在仓库根目录运行以下命令，浏览器不在默认位置时通过 `CHROME_BIN` 指定可执行文件。

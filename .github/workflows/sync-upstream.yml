@@ -61,6 +61,16 @@ jobs:
           UPSTREAM_SHA: ${{ needs.inspect.outputs.upstream }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/sync-upstream.cjs repair
+      - name: 汇总 Copilot 实际模型、Token 和 AI Credits
+        if: always() && steps.repair.outputs.copilot_started == 'true'
+        run: node scripts/sync/copilot-usage.cjs
+      - name: 保存脱敏的 Copilot 用量明细
+        if: always() && steps.repair.outputs.copilot_started == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: copilot-usage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/copilot-usage.json
+          if-no-files-found: error
 
   verify:
     needs: [inspect, repair]
@@ -94,6 +104,9 @@ jobs:
           set -euo pipefail
           candidate="$GITHUB_SHA"
           publish=false
+          if [[ "$GITHUB_EVENT_NAME" == push || "$NEEDS_REPAIR" == false ]]; then
+            echo '本次未调用 Copilot。' >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
             : "${UPSTREAM_SHA:?未收到上游提交号}"
             : "${NEEDS_REPAIR:?未收到合并检查结果}"

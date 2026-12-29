@@ -44,10 +44,11 @@ require('../scripts/ci/release.test.cjs');
 
 test('GitHub 同步在只读任务运行所有验证，写入任务依赖验证成功', () => {
     const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/sync-upstream.yml'), 'utf8');
-    const [verify, publish] = workflow.split(/\n  publish:\r?\n/);
-    assert.match(verify, /contents: read/);
+    const [readOnly, publish] = workflow.split(/\n  publish:\r?\n/);
+    const [, verify] = readOnly.split(/\n  verify:\r?\n/);
+    assert.match(readOnly, /contents: read/);
+    assert.doesNotMatch(readOnly, /contents: write|pull_request_target|continue-on-error/);
     assert.match(verify, /persist-credentials: false/);
-    assert.doesNotMatch(verify, /contents: write|pull_request_target|continue-on-error/);
     let previous = -1;
     for (const step of ['npm ci --ignore-scripts', 'node --test tests/*.test.js', 'node build.js --channel=dev',
         'node scripts/verify-offline.cjs', 'node scripts/verify-bundle.cjs', 'node scripts/ci/browser.cjs',
